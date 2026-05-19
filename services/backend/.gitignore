@@ -1,0 +1,8 @@
+/bin/
+/dist/
+/vendor/
+*.test
+*.out
+coverage.*
+flodraw.yaml
+.env

@@ -1,0 +1,34 @@
+name: backend-lint
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'services/backend/**'
+      - '.github/workflows/backend-lint.yml'
+  pull_request:
+    paths:
+      - 'services/backend/**'
+      - '.github/workflows/backend-lint.yml'
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  golangci-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache-dependency-path: services/backend/go.sum
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.12.2
+          working-directory: services/backend
