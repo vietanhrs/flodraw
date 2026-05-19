@@ -12,17 +12,20 @@ import (
 	"github.com/spf13/viper"
 )
 
+// Config is the strongly-typed view of resolved configuration values.
 type Config struct {
 	Log      LogConfig      `mapstructure:"log"`
 	HTTP     HTTPConfig     `mapstructure:"http"`
 	Database DatabaseConfig `mapstructure:"database"`
 }
 
+// LogConfig controls log level and output format.
 type LogConfig struct {
 	Level  string `mapstructure:"level"`
 	Format string `mapstructure:"format"`
 }
 
+// HTTPConfig configures the public HTTP listener and shutdown behavior.
 type HTTPConfig struct {
 	Addr            string        `mapstructure:"addr"`
 	PublicOrigin    string        `mapstructure:"public-origin"`
@@ -31,10 +34,13 @@ type HTTPConfig struct {
 	ShutdownTimeout time.Duration `mapstructure:"shutdown-timeout"`
 }
 
+// DatabaseConfig holds the PostgreSQL DSN. The pool is configured by the
+// repository layer when it is added in action plan step 5.
 type DatabaseConfig struct {
 	DSN string `mapstructure:"dsn"`
 }
 
+// Load resolves configuration from viper into a Config and validates it.
 func Load() (*Config, error) {
 	setDefaults()
 

@@ -15,10 +15,13 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+// Server registers the /v1 REST surface and the collaboration WebSocket.
+// Handlers are deliberately thin: they delegate to internal/service.
 type Server struct {
 	logger *slog.Logger
 }
 
+// New constructs a Server backed by the given logger.
 func New(logger *slog.Logger) *Server {
 	return &Server{logger: logger}
 }

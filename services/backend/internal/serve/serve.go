@@ -30,6 +30,9 @@ type BuildInfo struct {
 	Date    string
 }
 
+// Server runs the HTTP listener with recovery, request logging, health
+// probes, and graceful shutdown. REST and WebSocket routes are mounted from
+// the server package.
 type Server struct {
 	cfg    *config.Config
 	logger *slog.Logger
@@ -37,10 +40,14 @@ type Server struct {
 	build  BuildInfo
 }
 
+// New constructs a Server with the resolved config, logger, REST API, and
+// build metadata for the /version endpoint.
 func New(cfg *config.Config, logger *slog.Logger, api *server.Server, build BuildInfo) *Server {
 	return &Server{cfg: cfg, logger: logger, api: api, build: build}
 }
 
+// Run starts the listener and blocks until ctx is canceled, at which point it
+// performs a graceful shutdown bounded by HTTP.ShutdownTimeout.
 func (s *Server) Run(ctx context.Context) error {
 	mux := chi.NewRouter()
 

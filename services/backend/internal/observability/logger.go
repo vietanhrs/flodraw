@@ -13,6 +13,9 @@ import (
 	"github.com/vietanhrs/flodraw/services/backend/internal/config"
 )
 
+// NewLogger builds the process-wide slog.Logger from config and installs it
+// as slog.Default so libraries that log through the package-level API share
+// the same handler.
 func NewLogger(cfg *config.Config) (*slog.Logger, error) {
 	level, err := parseLevel(cfg.Log.Level)
 	if err != nil {
