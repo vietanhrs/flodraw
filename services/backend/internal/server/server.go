@@ -24,6 +24,8 @@ type Server struct {
 	authService              *service.AuthService
 	emailVerificationService *service.EmailVerificationService
 	userService              *service.UserService
+	categoryService          *service.CategoryService
+	templateService          *service.TemplateService
 }
 
 // New constructs a Server with the services it needs.
@@ -33,6 +35,8 @@ func New(
 	auth *service.AuthService,
 	emailVerif *service.EmailVerificationService,
 	users *service.UserService,
+	categories *service.CategoryService,
+	templates *service.TemplateService,
 ) *Server {
 	return &Server{
 		cfg:                      cfg,
@@ -40,6 +44,8 @@ func New(
 		authService:              auth,
 		emailVerificationService: emailVerif,
 		userService:              users,
+		categoryService:          categories,
+		templateService:          templates,
 	}
 }
 
@@ -56,45 +62,53 @@ func (s *Server) Mount(r chi.Router) {
 		r.Get("/auth/google/callback", notImplemented)
 		r.Post("/auth/email/verification/confirm", s.handleConfirmEmailVerification)
 
+		// Public-by-token routes (no session, payload carries authz).
+		r.Route("/invites", s.routeInvites)
+		r.Route("/public", s.routePublic)
+
 		// Authenticated routes.
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireSession)
 
+			// Reads — session only.
 			r.Get("/auth/csrf", s.handleCSRF)
 			r.Get("/me", s.handleMe)
+			r.Get("/categories", s.handleListCategories)
+			r.Get("/templates", s.handleListTemplates)
+			r.Get("/templates/{templateID}", s.handleGetTemplate)
 
-			// Authenticated mutating routes additionally require CSRF.
+			// Mutating session-authed routes — also require CSRF.
 			r.Group(func(r chi.Router) {
 				r.Use(s.requireCSRF)
 				r.Post("/auth/logout", s.handleLogout)
 				r.Post("/auth/email/verification", s.handleSendEmailVerification)
 			})
 
+			// Admin subtree — admins-only, mutators also require CSRF.
+			r.Route("/admin", func(r chi.Router) {
+				r.Use(s.requireAdmin)
+				r.Get("/categories", s.handleAdminListCategories)
+				r.Get("/templates", s.handleAdminListTemplates)
+				r.Group(func(r chi.Router) {
+					r.Use(s.requireCSRF)
+					r.Post("/categories", s.handleAdminCreateCategory)
+					r.Patch("/categories/{categoryID}", s.handleAdminUpdateCategory)
+					r.Delete("/categories/{categoryID}", s.handleAdminDeactivateCategory)
+					r.Post("/templates", s.handleAdminCreateTemplate)
+					r.Patch("/templates/{templateID}", s.handleAdminUpdateTemplate)
+					r.Delete("/templates/{templateID}", s.handleAdminDeactivateTemplate)
+				})
+			})
+
 			// Stub routes for endpoints landing in later action plan steps.
-			r.Route("/categories", s.routeCategories)
-			r.Route("/templates", s.routeTemplates)
 			r.Route("/pages", s.routePages)
 			r.Route("/folders", s.routeFolders)
 			r.Route("/teams", s.routeTeams)
-			r.Route("/admin", s.routeAdmin)
 		})
-
-		// Public-by-token routes (no session, payload carries authz).
-		r.Route("/invites", s.routeInvites)
-		r.Route("/public", s.routePublic)
 	})
 }
 
 // ----- Stub route groups (later action plan steps) -----
-
-func (s *Server) routeCategories(r chi.Router) {
-	r.Get("/", notImplemented)
-}
-
-func (s *Server) routeTemplates(r chi.Router) {
-	r.Get("/", notImplemented)
-	r.Get("/{templateID}", notImplemented)
-}
 
 func (s *Server) routePages(r chi.Router) {
 	r.Get("/", notImplemented)
@@ -136,21 +150,6 @@ func (s *Server) routeInvites(r chi.Router) {
 
 func (s *Server) routePublic(r chi.Router) {
 	r.Get("/pages/{slug}", notImplemented)
-}
-
-func (s *Server) routeAdmin(r chi.Router) {
-	r.Route("/categories", func(r chi.Router) {
-		r.Get("/", notImplemented)
-		r.Post("/", notImplemented)
-		r.Patch("/{categoryID}", notImplemented)
-		r.Delete("/{categoryID}", notImplemented)
-	})
-	r.Route("/templates", func(r chi.Router) {
-		r.Get("/", notImplemented)
-		r.Post("/", notImplemented)
-		r.Patch("/{templateID}", notImplemented)
-		r.Delete("/{templateID}", notImplemented)
-	})
 }
 
 func (s *Server) handleCollaboration(w http.ResponseWriter, _ *http.Request) {

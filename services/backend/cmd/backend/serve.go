@@ -93,6 +93,25 @@ func registerAuthGraph(injector do.Injector) {
 	do.Provide(injector, func(_ do.Injector) (*repository.EmailVerificationRepo, error) {
 		return repository.NewEmailVerificationRepo(), nil
 	})
+	do.Provide(injector, func(_ do.Injector) (*repository.CategoryRepo, error) { return repository.NewCategoryRepo(), nil })
+	do.Provide(injector, func(_ do.Injector) (*repository.TemplateRepo, error) { return repository.NewTemplateRepo(), nil })
+
+	do.Provide(injector, func(_ do.Injector) (service.HTMLSanitizer, error) {
+		return service.NewPreviewHTMLSanitizer(), nil
+	})
+	do.Provide(injector, func(i do.Injector) (*service.CategoryService, error) {
+		return service.NewCategoryService(
+			do.MustInvoke[*pgxpool.Pool](i),
+			do.MustInvoke[*repository.CategoryRepo](i),
+		), nil
+	})
+	do.Provide(injector, func(i do.Injector) (*service.TemplateService, error) {
+		return service.NewTemplateService(
+			do.MustInvoke[*pgxpool.Pool](i),
+			do.MustInvoke[*repository.TemplateRepo](i),
+			do.MustInvoke[service.HTMLSanitizer](i),
+		), nil
+	})
 
 	do.Provide(injector, func(i do.Injector) (*service.AuthService, error) {
 		return service.NewAuthService(
@@ -132,6 +151,8 @@ func registerHTTP(injector do.Injector) {
 			do.MustInvoke[*service.AuthService](i),
 			do.MustInvoke[*service.EmailVerificationService](i),
 			do.MustInvoke[*service.UserService](i),
+			do.MustInvoke[*service.CategoryService](i),
+			do.MustInvoke[*service.TemplateService](i),
 		), nil
 	})
 	do.Provide(injector, func(i do.Injector) (*serve.Server, error) {

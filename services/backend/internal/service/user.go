@@ -29,6 +29,11 @@ func NewUserService(pool *pgxpool.Pool, users *repository.UserRepo, teams *repos
 	return &UserService{pool: pool, users: users, teams: teams}
 }
 
+// IsAdmin reports whether the given user has an admins row.
+func (s *UserService) IsAdmin(ctx context.Context, userID uuid.UUID) (bool, error) {
+	return s.teams.IsAdmin(ctx, s.pool, userID)
+}
+
 // GetMe returns the user, their teams, and whether they are an admin.
 func (s *UserService) GetMe(ctx context.Context, userID uuid.UUID) (*MeResult, error) {
 	user, err := s.users.GetUserByID(ctx, s.pool, userID)

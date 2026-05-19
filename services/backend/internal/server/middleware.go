@@ -46,6 +46,28 @@ func (s *Server) requireSession(next http.Handler) http.Handler {
 	})
 }
 
+// requireAdmin returns 403 if the current user is not in the admins table.
+// Must be mounted after sessionLoader and requireSession.
+func (s *Server) requireAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, ok := userFromContext(r.Context())
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+			return
+		}
+		isAdmin, err := s.userService.IsAdmin(r.Context(), user.ID)
+		if err != nil {
+			writeServiceError(w, s.logger, err)
+			return
+		}
+		if !isAdmin {
+			writeError(w, http.StatusForbidden, "admin_required", "admin access required")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // requireCSRF validates X-CSRF-Token on mutating methods. GET/HEAD/OPTIONS
 // pass through unchanged. Must be mounted after sessionLoader.
 func (s *Server) requireCSRF(next http.Handler) http.Handler {
