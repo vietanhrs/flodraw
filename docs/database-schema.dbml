@@ -191,7 +191,7 @@ Table pages {
   deleted_at timestamptz
 
   Indexes {
-    (team_id, `updated_at DESC`) [name: 'idx_pages_team_active_updated', note: 'Partial: WHERE deleted_at IS NULL']
+    (team_id, updated_at) [name: 'idx_pages_team_active_updated', note: 'Partial: WHERE deleted_at IS NULL; updated_at is DESC in PG']
     published_slug [unique, name: 'idx_pages_published_slug', note: 'Partial: WHERE published_at IS NOT NULL AND deleted_at IS NULL']
   }
 
@@ -223,7 +223,7 @@ Table page_publish_events {
   created_at timestamptz [not null, default: `now()`]
 
   Indexes {
-    (page_id, `created_at DESC`) [name: 'idx_page_publish_events_page_created']
+    (page_id, created_at) [name: 'idx_page_publish_events_page_created', note: 'created_at is DESC in PG']
   }
 }
 
@@ -238,7 +238,7 @@ Table page_versions {
 
   Indexes {
     (page_id, version_number) [unique]
-    (page_id, `version_number DESC`) [name: 'idx_page_versions_page_version']
+    (page_id, version_number) [name: 'idx_page_versions_page_version', note: 'version_number is DESC in PG']
   }
 }
 
@@ -281,7 +281,7 @@ Table page_presence_events {
 Ref: user_identities.user_id > users.id [delete: cascade]
 Ref: sessions.user_id > users.id [delete: cascade]
 Ref: email_verification_tokens.user_id > users.id [delete: cascade]
-Ref: admins.user_id - users.id [delete: cascade]
+Ref: users.id - admins.user_id [delete: cascade]
 Ref: admins.created_by > users.id
 
 Ref: teams.created_by > users.id
@@ -317,7 +317,7 @@ Ref: page_publish_events.created_by > users.id
 Ref: page_versions.page_id > pages.id [delete: cascade]
 Ref: page_versions.created_by > users.id
 
-Ref: page_collaboration_states.page_id - pages.id [delete: cascade]
+Ref: pages.id - page_collaboration_states.page_id [delete: cascade]
 
 Ref: page_collaboration_updates.page_id > pages.id [delete: cascade]
 Ref: page_collaboration_updates.user_id > users.id
