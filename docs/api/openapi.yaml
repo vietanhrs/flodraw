@@ -1012,6 +1012,26 @@ paths:
         default:
           $ref: '#/components/responses/ErrorResponse'
   /v1/admin/templates/{templateId}:
+    get:
+      tags: [Admin]
+      operationId: adminGetTemplate
+      security:
+        - sessionCookie: []
+      summary: Admin get template (returns deactivated rows)
+      description: Admin counterpart to GET /v1/templates/{templateId}. The user-facing endpoint returns 404 for deactivated templates; this endpoint returns them so admins can inspect and reactivate.
+      parameters:
+        - $ref: '#/components/parameters/TemplateId'
+      responses:
+        '200':
+          description: Template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Template'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
     patch:
       tags: [Admin]
       operationId: adminUpdateTemplate

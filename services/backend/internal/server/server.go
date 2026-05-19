@@ -89,6 +89,7 @@ func (s *Server) Mount(r chi.Router) {
 				r.Use(s.requireAdmin)
 				r.Get("/categories", s.handleAdminListCategories)
 				r.Get("/templates", s.handleAdminListTemplates)
+				r.Get("/templates/{templateID}", s.handleAdminGetTemplate)
 				r.Group(func(r chi.Router) {
 					r.Use(s.requireCSRF)
 					r.Post("/categories", s.handleAdminCreateCategory)

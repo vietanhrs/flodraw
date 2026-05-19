@@ -34,7 +34,7 @@ func (s *Server) handleGetTemplate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	t, err := s.templateService.Get(r.Context(), id)
+	t, err := s.templateService.Get(r.Context(), id, false)
 	if err != nil {
 		writeServiceError(w, s.logger, err)
 		return
@@ -68,6 +68,19 @@ func (req *upsertTemplateRequest) toInput() service.TemplateUpsertInput {
 		SortOrder:              req.SortOrder,
 		IsActive:               req.IsActive,
 	}
+}
+
+func (s *Server) handleAdminGetTemplate(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseUUIDParam(w, r, "templateID")
+	if !ok {
+		return
+	}
+	t, err := s.templateService.Get(r.Context(), id, true)
+	if err != nil {
+		writeServiceError(w, s.logger, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toTemplateBody(t))
 }
 
 func (s *Server) handleAdminListTemplates(w http.ResponseWriter, r *http.Request) {

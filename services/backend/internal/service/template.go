@@ -74,14 +74,19 @@ func (s *TemplateService) List(ctx context.Context, in TemplateListInput) ([]rep
 	})
 }
 
-// Get returns a single template.
-func (s *TemplateService) Get(ctx context.Context, id uuid.UUID) (repository.Template, error) {
+// Get returns a single template. Non-admin callers receive ErrTemplateNotFound
+// for deactivated rows so they cannot inspect templates that have been
+// removed from the user-facing catalog. Admin callers see everything.
+func (s *TemplateService) Get(ctx context.Context, id uuid.UUID, forAdmin bool) (repository.Template, error) {
 	t, err := s.templates.GetByID(ctx, s.pool, id)
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			return repository.Template{}, ErrTemplateNotFound
 		}
 		return repository.Template{}, fmt.Errorf("get template: %w", err)
+	}
+	if !forAdmin && !t.IsActive {
+		return repository.Template{}, ErrTemplateNotFound
 	}
 	return t, nil
 }

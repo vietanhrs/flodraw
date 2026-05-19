@@ -367,7 +367,7 @@ func TestE2E_AdminTemplate_LifeCycle(t *testing.T) {
 	is.Equal("Renamed", t2.Name)
 	is.Equal(2, t2.InitialPageDataVersion)
 
-	// Deactivate hides from user-facing list.
+	// Deactivate hides from user-facing list and user-facing detail.
 	resp, _ = h.do(t, adminClient, http.MethodDelete, "/v1/admin/templates/"+t1.ID, nil, headers)
 	is.Equal(http.StatusNoContent, resp.StatusCode)
 
@@ -376,12 +376,22 @@ func TestE2E_AdminTemplate_LifeCycle(t *testing.T) {
 	must.Equal(http.StatusOK, resp.StatusCode)
 	is.NotContains(string(body), "cycle-tpl")
 
-	// And direct GET still works (admin route lets us inspect).
-	resp, body = h.do(t, adminClient, http.MethodGet, fmt.Sprintf("/v1/templates/%s", t1.ID), nil, nil)
+	// User-facing detail must NOT leak a deactivated template.
+	resp, body = h.do(t, userClient, http.MethodGet, fmt.Sprintf("/v1/templates/%s", t1.ID), nil, nil)
+	is.Equal(http.StatusNotFound, resp.StatusCode)
+	is.Contains(string(body), "not_found")
+
+	// Admin detail route still returns the deactivated row so admins can
+	// inspect / reactivate.
+	resp, body = h.do(t, adminClient, http.MethodGet, fmt.Sprintf("/v1/admin/templates/%s", t1.ID), nil, nil)
 	must.Equal(http.StatusOK, resp.StatusCode)
 	var t3 struct {
 		IsActive bool `json:"isActive"`
 	}
 	must.NoError(json.Unmarshal(body, &t3))
 	is.False(t3.IsActive)
+
+	// Non-admin hitting the admin detail route → 403.
+	resp, _ = h.do(t, userClient, http.MethodGet, fmt.Sprintf("/v1/admin/templates/%s", t1.ID), nil, nil)
+	is.Equal(http.StatusForbidden, resp.StatusCode)
 }
