@@ -1,0 +1,311 @@
+package service
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/mail"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/vietanhrs/flodraw/services/backend/internal/auth"
+	"github.com/vietanhrs/flodraw/services/backend/internal/config"
+	"github.com/vietanhrs/flodraw/services/backend/internal/repository"
+)
+
+// AuthService orchestrates signup, login, logout, session loading, and CSRF
+// issuance. It is the only place that knows how the user/team/session rows
+// must be created together to satisfy the deferred owner-membership trigger.
+type AuthService struct {
+	cfg        *config.Config
+	logger     *slog.Logger
+	pool       *pgxpool.Pool
+	users      *repository.UserRepo
+	teams      *repository.TeamRepo
+	sessions   *repository.SessionRepo
+	verifs     *repository.EmailVerificationRepo
+	csrf       *auth.CSRF
+	hashParams auth.HashParams
+}
+
+// NewAuthService wires repository and primitive dependencies.
+func NewAuthService(
+	cfg *config.Config,
+	logger *slog.Logger,
+	pool *pgxpool.Pool,
+	users *repository.UserRepo,
+	teams *repository.TeamRepo,
+	sessions *repository.SessionRepo,
+	verifs *repository.EmailVerificationRepo,
+	csrf *auth.CSRF,
+) *AuthService {
+	return &AuthService{
+		cfg:      cfg,
+		logger:   logger,
+		pool:     pool,
+		users:    users,
+		teams:    teams,
+		sessions: sessions,
+		verifs:   verifs,
+		csrf:     csrf,
+		hashParams: auth.HashParams{
+			MemoryKiB:   cfg.Auth.Argon2.MemoryKiB,
+			Iterations:  cfg.Auth.Argon2.Iterations,
+			Parallelism: cfg.Auth.Argon2.Parallelism,
+			SaltLen:     cfg.Auth.Argon2.SaltLen,
+			KeyLen:      cfg.Auth.Argon2.KeyLen,
+		},
+	}
+}
+
+// SignupInput is the input to Signup. InviteToken is optional; for step 6 it
+// is hashed and stored on the verification token row, but invite acceptance
+// happens in step 9 when team invite endpoints land.
+type SignupInput struct {
+	Email       string
+	Password    string
+	DisplayName string
+	InviteToken *string
+}
+
+// SignupResult bundles the outcome of a successful signup.
+type SignupResult struct {
+	User              repository.User
+	Teams             []repository.UserTeam
+	SessionToken      string
+	SessionExpiresAt  time.Time
+	VerificationToken string // raw token, surfaced to caller so dev/test can confirm
+}
+
+// Signup creates a user + personal team + first session in one transaction.
+// It also creates an unconsumed email verification token. Email send is
+// stubbed: the raw token is returned for dev/test; production wires a mailer
+// in a later step.
+func (s *AuthService) Signup(ctx context.Context, in SignupInput) (*SignupResult, error) {
+	email, err := normalizeEmail(in.Email)
+	if err != nil {
+		return nil, ErrInvalidInput
+	}
+	displayName := strings.TrimSpace(in.DisplayName)
+	if displayName == "" {
+		return nil, ErrInvalidInput
+	}
+	if len(in.Password) < s.cfg.Auth.PasswordMinLen {
+		return nil, ErrInvalidInput
+	}
+
+	passwordHash, err := auth.HashPassword(in.Password, s.hashParams)
+	if err != nil {
+		return nil, fmt.Errorf("hash password: %w", err)
+	}
+
+	verificationToken, verificationHash, err := auth.GenerateSessionToken()
+	if err != nil {
+		return nil, fmt.Errorf("generate verification token: %w", err)
+	}
+	sessionToken, sessionHash, err := auth.GenerateSessionToken()
+	if err != nil {
+		return nil, fmt.Errorf("generate session token: %w", err)
+	}
+
+	var inviteHash *string
+	if in.InviteToken != nil && *in.InviteToken != "" {
+		h := sha256Hex(*in.InviteToken)
+		inviteHash = &h
+	}
+
+	result := &SignupResult{VerificationToken: verificationToken}
+
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		userIn := repository.User{
+			Email:        email,
+			DisplayName:  displayName,
+			PasswordHash: &passwordHash,
+		}
+		user, err := s.users.CreateUser(ctx, tx, userIn)
+		if err != nil {
+			if errors.Is(err, repository.ErrUniqueViolation) {
+				return ErrEmailInUse
+			}
+			return err
+		}
+
+		team, err := s.teams.CreateTeam(ctx, tx, s.cfg.Auth.PersonalTeamName, user.ID, user.ID)
+		if err != nil {
+			return err
+		}
+		if err := s.teams.AddMember(ctx, tx, team.ID, user.ID, "owner"); err != nil {
+			return err
+		}
+
+		now := time.Now().UTC()
+		_, err = s.verifs.CreateToken(ctx, tx, repository.EmailVerificationToken{
+			UserID:                 user.ID,
+			Email:                  email,
+			TokenHash:              verificationHash,
+			PendingInviteTokenHash: inviteHash,
+			ExpiresAt:              now.Add(s.cfg.Auth.VerificationTTL),
+		})
+		if err != nil {
+			return err
+		}
+
+		sessionExp := now.Add(s.cfg.Auth.SessionTTL)
+		if _, err := s.sessions.CreateSession(ctx, tx, user.ID, sessionHash, sessionExp); err != nil {
+			return err
+		}
+
+		teams, err := s.teams.ListTeamsForUser(ctx, tx, user.ID)
+		if err != nil {
+			return err
+		}
+
+		result.User = user
+		result.Teams = teams
+		result.SessionToken = sessionToken
+		result.SessionExpiresAt = sessionExp
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, ErrEmailInUse) || errors.Is(err, ErrInvalidInput) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("signup transaction: %w", err)
+	}
+	return result, nil
+}
+
+// LoginInput is the input to Login.
+type LoginInput struct {
+	Email    string
+	Password string
+}
+
+// LoginResult bundles the outcome of a successful login.
+type LoginResult struct {
+	User             repository.User
+	Teams            []repository.UserTeam
+	SessionToken     string
+	SessionExpiresAt time.Time
+}
+
+// Login looks up the user by email and verifies the password. On success it
+// creates a fresh session. Failure always returns ErrInvalidCredentials —
+// callers must not distinguish "no such email" from "wrong password" so
+// attackers cannot enumerate registered emails through error messages or
+// timing.
+func (s *AuthService) Login(ctx context.Context, in LoginInput) (*LoginResult, error) {
+	email, err := normalizeEmail(in.Email)
+	if err != nil {
+		// Still run argon2 against the dummy hash so timing matches the
+		// happy path. Ignore the result.
+		_, _ = auth.VerifyPassword(in.Password, auth.DummyHash)
+		return nil, ErrInvalidCredentials
+	}
+
+	user, err := s.users.GetUserByEmail(ctx, s.pool, email)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			_, _ = auth.VerifyPassword(in.Password, auth.DummyHash)
+			return nil, ErrInvalidCredentials
+		}
+		return nil, fmt.Errorf("lookup user: %w", err)
+	}
+
+	if user.PasswordHash == nil {
+		// Password-less account (OAuth-only). Don't reveal that — just fail
+		// with the generic error and burn cycles on the dummy hash.
+		_, _ = auth.VerifyPassword(in.Password, auth.DummyHash)
+		return nil, ErrInvalidCredentials
+	}
+	ok, err := auth.VerifyPassword(in.Password, *user.PasswordHash)
+	if err != nil || !ok {
+		return nil, ErrInvalidCredentials
+	}
+
+	token, hash, err := auth.GenerateSessionToken()
+	if err != nil {
+		return nil, fmt.Errorf("generate session token: %w", err)
+	}
+	expiresAt := time.Now().UTC().Add(s.cfg.Auth.SessionTTL)
+	if _, err := s.sessions.CreateSession(ctx, s.pool, user.ID, hash, expiresAt); err != nil {
+		return nil, fmt.Errorf("create session: %w", err)
+	}
+	teams, err := s.teams.ListTeamsForUser(ctx, s.pool, user.ID)
+	if err != nil {
+		return nil, fmt.Errorf("list teams: %w", err)
+	}
+	return &LoginResult{
+		User:             user,
+		Teams:            teams,
+		SessionToken:     token,
+		SessionExpiresAt: expiresAt,
+	}, nil
+}
+
+// LookupSession resolves a session cookie value to its row. It also loads
+// the owning user, since handlers need both.
+func (s *AuthService) LookupSession(ctx context.Context, rawToken string) (repository.Session, repository.User, error) {
+	if rawToken == "" {
+		return repository.Session{}, repository.User{}, ErrSessionNotFound
+	}
+	hash := auth.HashSessionToken(rawToken)
+	sess, err := s.sessions.GetSessionByTokenHash(ctx, s.pool, hash)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return repository.Session{}, repository.User{}, ErrSessionNotFound
+		}
+		return repository.Session{}, repository.User{}, fmt.Errorf("lookup session: %w", err)
+	}
+	user, err := s.users.GetUserByID(ctx, s.pool, sess.UserID)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return repository.Session{}, repository.User{}, ErrSessionNotFound
+		}
+		return repository.Session{}, repository.User{}, fmt.Errorf("load user: %w", err)
+	}
+	return sess, user, nil
+}
+
+// Logout revokes the session by id. It is intentionally idempotent.
+func (s *AuthService) Logout(ctx context.Context, sessionID uuid.UUID) error {
+	return s.sessions.RevokeSession(ctx, s.pool, sessionID, time.Now().UTC())
+}
+
+// IssueCSRF returns a CSRF token bound to the given session id.
+func (s *AuthService) IssueCSRF(sessionID uuid.UUID) string {
+	return s.csrf.Issue(sessionID)
+}
+
+// VerifyCSRF reports whether the token is valid for the session.
+func (s *AuthService) VerifyCSRF(sessionID uuid.UUID, token string) bool {
+	return s.csrf.Verify(sessionID, token)
+}
+
+// HashParams returns the active argon2id parameters. Exposed so tests can
+// build matching hashes without re-deriving from config.
+func (s *AuthService) HashParams() auth.HashParams { return s.hashParams }
+
+func normalizeEmail(in string) (string, error) {
+	trimmed := strings.TrimSpace(in)
+	if trimmed == "" {
+		return "", errors.New("empty email")
+	}
+	addr, err := mail.ParseAddress(trimmed)
+	if err != nil {
+		return "", err
+	}
+	return strings.ToLower(addr.Address), nil
+}
+
+func sha256Hex(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:])
+}

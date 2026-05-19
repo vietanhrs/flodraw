@@ -1,10 +1,9 @@
 // Package server owns REST route registration and the WebSocket upgrade for
-// realtime collaboration. Handlers in this package are deliberately thin —
-// business logic lives in internal/service, persistence in internal/repository,
-// and collaboration rooms in internal/realtime.
+// realtime collaboration. Handlers in this package are deliberately thin:
+// they parse input, call a service method, and render the response.
 //
-// All routes are stubs returning 501 Not Implemented until the corresponding
-// step in the action plan ships them.
+// Routes not yet implemented return 501 Not Implemented. As each action plan
+// step lands, its stubs are replaced with real handlers.
 package server
 
 import (
@@ -13,46 +12,80 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/vietanhrs/flodraw/services/backend/internal/config"
+	"github.com/vietanhrs/flodraw/services/backend/internal/service"
 )
 
 // Server registers the /v1 REST surface and the collaboration WebSocket.
-// Handlers are deliberately thin: they delegate to internal/service.
 type Server struct {
-	logger *slog.Logger
+	cfg                      *config.Config
+	logger                   *slog.Logger
+	authService              *service.AuthService
+	emailVerificationService *service.EmailVerificationService
+	userService              *service.UserService
 }
 
-// New constructs a Server backed by the given logger.
-func New(logger *slog.Logger) *Server {
-	return &Server{logger: logger}
+// New constructs a Server with the services it needs.
+func New(
+	cfg *config.Config,
+	logger *slog.Logger,
+	auth *service.AuthService,
+	emailVerif *service.EmailVerificationService,
+	users *service.UserService,
+) *Server {
+	return &Server{
+		cfg:                      cfg,
+		logger:                   logger,
+		authService:              auth,
+		emailVerificationService: emailVerif,
+		userService:              users,
+	}
 }
 
 // Mount attaches the v1 REST routes and the collaboration WebSocket to the
 // given router. The OpenAPI surface lives at docs/api/openapi.yaml.
 func (s *Server) Mount(r chi.Router) {
 	r.Route("/v1", func(r chi.Router) {
-		r.Route("/auth", s.routeAuth)
-		r.Route("/categories", s.routeCategories)
-		r.Route("/templates", s.routeTemplates)
-		r.Route("/pages", s.routePages)
-		r.Route("/folders", s.routeFolders)
-		r.Route("/teams", s.routeTeams)
+		r.Use(s.sessionLoader)
+
+		// Public auth routes — no session required, no CSRF.
+		r.Post("/auth/signup", s.handleSignup)
+		r.Post("/auth/login", s.handleLogin)
+		r.Get("/auth/google/start", notImplemented)
+		r.Get("/auth/google/callback", notImplemented)
+		r.Post("/auth/email/verification/confirm", s.handleConfirmEmailVerification)
+
+		// Authenticated routes.
+		r.Group(func(r chi.Router) {
+			r.Use(s.requireSession)
+
+			r.Get("/auth/csrf", s.handleCSRF)
+			r.Get("/me", s.handleMe)
+
+			// Authenticated mutating routes additionally require CSRF.
+			r.Group(func(r chi.Router) {
+				r.Use(s.requireCSRF)
+				r.Post("/auth/logout", s.handleLogout)
+				r.Post("/auth/email/verification", s.handleSendEmailVerification)
+			})
+
+			// Stub routes for endpoints landing in later action plan steps.
+			r.Route("/categories", s.routeCategories)
+			r.Route("/templates", s.routeTemplates)
+			r.Route("/pages", s.routePages)
+			r.Route("/folders", s.routeFolders)
+			r.Route("/teams", s.routeTeams)
+			r.Route("/admin", s.routeAdmin)
+		})
+
+		// Public-by-token routes (no session, payload carries authz).
 		r.Route("/invites", s.routeInvites)
 		r.Route("/public", s.routePublic)
-		r.Route("/admin", s.routeAdmin)
-		r.Get("/me", notImplemented)
 	})
 }
 
-func (s *Server) routeAuth(r chi.Router) {
-	r.Get("/csrf", notImplemented)
-	r.Post("/signup", notImplemented)
-	r.Post("/login", notImplemented)
-	r.Post("/logout", notImplemented)
-	r.Get("/google/start", notImplemented)
-	r.Get("/google/callback", notImplemented)
-	r.Post("/email/verification", notImplemented)
-	r.Post("/email/verification/confirm", notImplemented)
-}
+// ----- Stub route groups (later action plan steps) -----
 
 func (s *Server) routeCategories(r chi.Router) {
 	r.Get("/", notImplemented)
@@ -120,9 +153,6 @@ func (s *Server) routeAdmin(r chi.Router) {
 	})
 }
 
-// handleCollaboration is the WebSocket upgrade endpoint for realtime editing.
-// The actual upgrade and room management live in internal/realtime once the
-// realtime milestone (action plan step 11) ships.
 func (s *Server) handleCollaboration(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusNotImplemented, map[string]string{
 		"error": "not_implemented",
@@ -131,11 +161,7 @@ func (s *Server) handleCollaboration(w http.ResponseWriter, _ *http.Request) {
 }
 
 func notImplemented(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "not_implemented"})
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+	w.WriteHeader(http.StatusNotImplemented)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": "not_implemented"})
 }

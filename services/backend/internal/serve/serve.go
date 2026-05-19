@@ -52,6 +52,7 @@ func (s *Server) Run(ctx context.Context) error {
 	mux := chi.NewRouter()
 
 	mux.Use(middleware.RequestID)
+	mux.Use(s.corsMiddleware())
 	mux.Use(s.requestLogger())
 	mux.Use(s.recoverer())
 

@@ -6,14 +6,19 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/samber/do/v2"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
+	"github.com/vietanhrs/flodraw/services/backend/internal/auth"
 	"github.com/vietanhrs/flodraw/services/backend/internal/config"
+	"github.com/vietanhrs/flodraw/services/backend/internal/database"
 	"github.com/vietanhrs/flodraw/services/backend/internal/observability"
+	"github.com/vietanhrs/flodraw/services/backend/internal/repository"
 	"github.com/vietanhrs/flodraw/services/backend/internal/serve"
 	"github.com/vietanhrs/flodraw/services/backend/internal/server"
+	"github.com/vietanhrs/flodraw/services/backend/internal/service"
 )
 
 func newServeCmd() *cobra.Command {
@@ -32,6 +37,7 @@ func newServeCmd() *cobra.Command {
 	cmd.Flags().Duration("http.write-timeout", 0, "HTTP write timeout (0 = config default)")
 	cmd.Flags().Duration("http.shutdown-timeout", 0, "Graceful shutdown timeout (0 = config default)")
 	cmd.Flags().String("database.dsn", "", "PostgreSQL DSN (e.g. postgres://user:pass@host:5432/flodraw?sslmode=disable)")
+	cmd.Flags().String("auth.csrf-secret", "", "HMAC secret for CSRF tokens (>= 32 bytes)")
 
 	_ = viper.BindPFlags(cmd.Flags())
 
@@ -47,15 +53,86 @@ func runServe(parentCtx context.Context) error {
 	ctx, stop := signal.NotifyContext(parentCtx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	logger, err := observability.NewLogger(cfg)
+	if err != nil {
+		return err
+	}
+
+	pool, err := database.NewPool(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	logger.Info("database pool ready", slog.Int("max_conns", int(cfg.Database.MaxConns)))
+
 	injector := do.New()
 	defer func() { _ = injector.Shutdown() }()
 
 	do.ProvideValue(injector, cfg)
-	do.Provide(injector, func(i do.Injector) (*slog.Logger, error) {
-		return observability.NewLogger(do.MustInvoke[*config.Config](i))
+	do.ProvideValue(injector, logger)
+	do.ProvideValue(injector, pool)
+
+	registerAuthGraph(injector)
+	registerHTTP(injector)
+
+	srv, err := do.Invoke[*serve.Server](injector)
+	if err != nil {
+		return err
+	}
+	return srv.Run(ctx)
+}
+
+func registerAuthGraph(injector do.Injector) {
+	do.Provide(injector, func(i do.Injector) (*auth.CSRF, error) {
+		cfg := do.MustInvoke[*config.Config](i)
+		return auth.NewCSRF(cfg.Auth.CSRFSecret), nil
 	})
+	do.Provide(injector, func(_ do.Injector) (*repository.UserRepo, error) { return repository.NewUserRepo(), nil })
+	do.Provide(injector, func(_ do.Injector) (*repository.SessionRepo, error) { return repository.NewSessionRepo(), nil })
+	do.Provide(injector, func(_ do.Injector) (*repository.TeamRepo, error) { return repository.NewTeamRepo(), nil })
+	do.Provide(injector, func(_ do.Injector) (*repository.EmailVerificationRepo, error) {
+		return repository.NewEmailVerificationRepo(), nil
+	})
+
+	do.Provide(injector, func(i do.Injector) (*service.AuthService, error) {
+		return service.NewAuthService(
+			do.MustInvoke[*config.Config](i),
+			do.MustInvoke[*slog.Logger](i),
+			do.MustInvoke[*pgxpool.Pool](i),
+			do.MustInvoke[*repository.UserRepo](i),
+			do.MustInvoke[*repository.TeamRepo](i),
+			do.MustInvoke[*repository.SessionRepo](i),
+			do.MustInvoke[*repository.EmailVerificationRepo](i),
+			do.MustInvoke[*auth.CSRF](i),
+		), nil
+	})
+	do.Provide(injector, func(i do.Injector) (*service.EmailVerificationService, error) {
+		return service.NewEmailVerificationService(
+			do.MustInvoke[*config.Config](i),
+			do.MustInvoke[*slog.Logger](i),
+			do.MustInvoke[*pgxpool.Pool](i),
+			do.MustInvoke[*repository.UserRepo](i),
+			do.MustInvoke[*repository.EmailVerificationRepo](i),
+		), nil
+	})
+	do.Provide(injector, func(i do.Injector) (*service.UserService, error) {
+		return service.NewUserService(
+			do.MustInvoke[*pgxpool.Pool](i),
+			do.MustInvoke[*repository.UserRepo](i),
+			do.MustInvoke[*repository.TeamRepo](i),
+		), nil
+	})
+}
+
+func registerHTTP(injector do.Injector) {
 	do.Provide(injector, func(i do.Injector) (*server.Server, error) {
-		return server.New(do.MustInvoke[*slog.Logger](i)), nil
+		return server.New(
+			do.MustInvoke[*config.Config](i),
+			do.MustInvoke[*slog.Logger](i),
+			do.MustInvoke[*service.AuthService](i),
+			do.MustInvoke[*service.EmailVerificationService](i),
+			do.MustInvoke[*service.UserService](i),
+		), nil
 	})
 	do.Provide(injector, func(i do.Injector) (*serve.Server, error) {
 		return serve.New(
@@ -65,11 +142,4 @@ func runServe(parentCtx context.Context) error {
 			serve.BuildInfo{Version: version, Commit: commit, Date: date},
 		), nil
 	})
-
-	srv, err := do.Invoke[*serve.Server](injector)
-	if err != nil {
-		return err
-	}
-
-	return srv.Run(ctx)
 }
