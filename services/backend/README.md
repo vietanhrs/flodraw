@@ -5,12 +5,13 @@ Placeholder for the Go backend service.
 Suggested service layout:
 
 - `cmd/main.go`
-- `config`
-- `serve`
-- `server`
-- `internal/service`
-- `pkg/logger`
-- `pkg/otellib`
+- `config` owns environment parsing
+- `serve` owns HTTP server, recovery, health, and version routes
+- `server` owns REST route registration and WebSocket upgrade
+- `internal/service` owns business use cases
+- `internal/repository` owns PostgreSQL access
+- `internal/auth` owns OAuth, password hashing, sessions, CSRF, and middleware
+- `internal/realtime` owns collaboration rooms and presence
 
 Primary responsibilities:
 

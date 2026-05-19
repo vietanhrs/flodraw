@@ -1,24 +1,54 @@
-openapi: 3.1.0
+openapi: 3.0.3
 info:
   title: flodraw API
   version: 0.1.0
   description: REST API draft for the backend-enabled flodraw monorepo.
+  license:
+    name: Proprietary
+    url: https://github.com/vietanhrs/flodraw
 servers:
   - url: https://api.flodraw.local
 security:
   - sessionCookie: []
+    csrfToken: []
 tags:
   - name: Auth
+    description: Login, session, CSRF, and email verification endpoints.
   - name: Categories
+    description: Template categories for authenticated user-facing reads.
   - name: Templates
+    description: Templates for authenticated user-facing reads.
   - name: Pages
+    description: Page CRUD, publishing, folder membership, and realtime collaboration.
   - name: Folders
+    description: Team-scoped folder organization.
   - name: Teams
+    description: Team membership and invite lifecycle.
   - name: Admin
+    description: Admin-only category and template management.
 paths:
+  /v1/auth/csrf:
+    get:
+      tags: [Auth]
+      operationId: getCsrfToken
+      security:
+        - sessionCookie: []
+      summary: Issue a CSRF token for cookie-auth mutations
+      responses:
+        '200':
+          description: CSRF token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CsrfResponse'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
   /v1/auth/signup:
     post:
       tags: [Auth]
+      operationId: signup
       security: []
       summary: Sign up with email and password
       requestBody:
@@ -34,9 +64,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthResponse'
+        '400':
+          description: "Invalid invite claim. Stable error codes: invite_email_mismatch, invite_token_expired, invite_not_pending."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
   /v1/auth/login:
     post:
       tags: [Auth]
+      operationId: login
       security: []
       summary: Log in with email and password
       requestBody:
@@ -52,32 +91,98 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
   /v1/auth/google/start:
     get:
       tags: [Auth]
+      operationId: startGoogleOAuth
       security: []
       summary: Start Google OAuth
+      parameters:
+        - name: inviteToken
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Optional invite token carried through OAuth state and accepted after Google verifies the email.
       responses:
         '302':
-          description: Redirect to Google OAuth
+          description: Redirect to Google OAuth. OAuth state is an opaque server-side reference containing CSRF state and optional inviteToken.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
   /v1/auth/google/callback:
     get:
       tags: [Auth]
+      operationId: handleGoogleOAuthCallback
       security: []
       summary: Google OAuth callback
       responses:
         '302':
-          description: Redirect back to web app with session cookie set
+          description: Redirect back to the public app origin's signup/login route with session cookie set, or with ?error=invite_token_expired|invite_not_pending|invite_email_mismatch when OAuth invite acceptance fails.
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
   /v1/auth/logout:
     post:
       tags: [Auth]
+      operationId: logout
       summary: Revoke current session
       responses:
         '204':
           description: Logged out
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
+  /v1/auth/email/verification:
+    post:
+      tags: [Auth]
+      operationId: sendEmailVerification
+      description: Sends a fresh verification email to the authenticated user's email address.
+      summary: Send or resend email verification
+      responses:
+        '202':
+          description: Verification email queued
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
+  /v1/auth/email/verification/confirm:
+    post:
+      tags: [Auth]
+      operationId: confirmEmailVerification
+      security: []
+      description: The request body token authorizes the operation. Expired or consumed tokens return stable error codes for generated clients.
+      summary: Confirm email verification token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+      responses:
+        '204':
+          description: Email verified
+        '410':
+          description: "Verification token expired or already consumed. Stable error codes: verification_token_expired, verification_token_consumed."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
   /v1/me:
     get:
       tags: [Auth]
+      operationId: getCurrentUser
+      security:
+        - sessionCookie: []
       summary: Get current user and teams
       responses:
         '200':
@@ -86,10 +191,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MeResponse'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
 
   /v1/categories:
     get:
       tags: [Categories]
+      operationId: listCategories
+      security:
+        - sessionCookie: []
       summary: List active template categories
       responses:
         '200':
@@ -104,10 +216,17 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/Category'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
 
   /v1/templates:
     get:
       tags: [Templates]
+      operationId: listTemplates
+      security:
+        - sessionCookie: []
       summary: List active templates
       parameters:
         - name: categoryId
@@ -128,9 +247,16 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/TemplateSummary'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
   /v1/templates/{templateId}:
     get:
       tags: [Templates]
+      operationId: getTemplate
+      security:
+        - sessionCookie: []
       summary: Get template details
       parameters:
         - $ref: '#/components/parameters/TemplateId'
@@ -141,10 +267,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Template'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
 
   /v1/pages:
     get:
       tags: [Pages]
+      operationId: listPages
+      security:
+        - sessionCookie: []
       summary: List pages visible to current user
       parameters:
         - $ref: '#/components/parameters/TeamIdQuery'
@@ -175,8 +308,13 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/PageSummary'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
     post:
       tags: [Pages]
+      operationId: createPage
       summary: Create a page
       requestBody:
         required: true
@@ -191,9 +329,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Page'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
   /v1/pages/{pageId}:
     get:
       tags: [Pages]
+      operationId: getPage
+      security:
+        - sessionCookie: []
       summary: Get page metadata and content
       parameters:
         - $ref: '#/components/parameters/PageId'
@@ -204,9 +349,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Page'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
     patch:
       tags: [Pages]
-      summary: Update page metadata or snapshot
+      operationId: updatePage
+      summary: Update page metadata or explicit-save snapshot
       parameters:
         - $ref: '#/components/parameters/PageId'
       requestBody:
@@ -222,17 +372,31 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Page'
+        '409':
+          description: Page has active or persisted CRDT state; write page data through collaboration updates.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
     delete:
       tags: [Pages]
+      operationId: deletePage
       summary: Soft-delete a page
       parameters:
         - $ref: '#/components/parameters/PageId'
       responses:
         '204':
           description: Deleted
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
   /v1/pages/{pageId}/duplicate:
     post:
       tags: [Pages]
+      operationId: duplicatePage
       summary: Duplicate a page
       parameters:
         - $ref: '#/components/parameters/PageId'
@@ -257,35 +421,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Page'
-  /v1/pages/{pageId}/folders:
-    post:
-      tags: [Pages]
-      summary: Replace the folders that contain a page
-      parameters:
-        - $ref: '#/components/parameters/PageId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [folderIds]
-              properties:
-                folderIds:
-                  type: array
-                  items:
-                    type: string
-                    format: uuid
-      responses:
-        '200':
-          description: Updated page
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Page'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
   /v1/pages/{pageId}/folders/{folderId}:
     put:
       tags: [Pages]
+      operationId: addPageToFolder
       summary: Add a page to a folder
       parameters:
         - $ref: '#/components/parameters/PageId'
@@ -293,8 +436,13 @@ paths:
       responses:
         '204':
           description: Added
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
     delete:
       tags: [Pages]
+      operationId: removePageFromFolder
       summary: Remove a page from a folder
       parameters:
         - $ref: '#/components/parameters/PageId'
@@ -302,9 +450,14 @@ paths:
       responses:
         '204':
           description: Removed
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
   /v1/pages/{pageId}/publish:
     post:
       tags: [Pages]
+      operationId: publishPage
       summary: Publish a page to a public URL
       parameters:
         - $ref: '#/components/parameters/PageId'
@@ -324,8 +477,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Page'
+        '409':
+          description: Slug is currently held by another active published page.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
     delete:
       tags: [Pages]
+      operationId: unpublishPage
       summary: Unpublish a page
       parameters:
         - $ref: '#/components/parameters/PageId'
@@ -336,9 +498,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Page'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
   /v1/public/pages/{slug}:
     get:
       tags: [Pages]
+      operationId: getPublicPage
       security: []
       summary: Get a published page by public slug
       parameters:
@@ -354,20 +521,34 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PublicPage'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
   /v1/pages/{pageId}/collaboration:
     get:
       tags: [Pages]
+      operationId: connectPageCollaboration
+      security:
+        - sessionCookie: []
       summary: Realtime collaboration WebSocket endpoint
-      description: Upgrade to WebSocket. The socket carries authenticated document update and presence messages.
+      description: Upgrade to WebSocket. The socket carries authenticated document update and presence messages; see the technical design's WebSocket auth and protocol section for message types.
       parameters:
         - $ref: '#/components/parameters/PageId'
       responses:
         '101':
           description: Switching Protocols
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
 
   /v1/folders:
     get:
       tags: [Folders]
+      operationId: listFolders
+      security:
+        - sessionCookie: []
       summary: List folders
       parameters:
         - $ref: '#/components/parameters/TeamIdQuery'
@@ -384,8 +565,13 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/Folder'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
     post:
       tags: [Folders]
+      operationId: createFolder
       summary: Create folder
       requestBody:
         required: true
@@ -400,9 +586,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Folder'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
   /v1/folders/{folderId}:
     get:
       tags: [Folders]
+      operationId: getFolder
+      security:
+        - sessionCookie: []
       summary: Preview folder and contained pages
       parameters:
         - $ref: '#/components/parameters/FolderId'
@@ -413,8 +606,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FolderDetail'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
     patch:
       tags: [Folders]
+      operationId: updateFolder
       summary: Rename folder
       parameters:
         - $ref: '#/components/parameters/FolderId'
@@ -435,18 +633,30 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Folder'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
     delete:
       tags: [Folders]
+      operationId: deleteFolder
       summary: Delete folder without deleting pages
       parameters:
         - $ref: '#/components/parameters/FolderId'
       responses:
         '204':
           description: Deleted
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
 
   /v1/teams/{teamId}/members:
     get:
       tags: [Teams]
+      operationId: listTeamMembers
+      security:
+        - sessionCookie: []
       summary: List team members
       parameters:
         - $ref: '#/components/parameters/TeamId'
@@ -463,8 +673,13 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/TeamMember'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
     post:
       tags: [Teams]
+      operationId: inviteTeamMember
       summary: Invite or add a team member by email
       parameters:
         - $ref: '#/components/parameters/TeamId'
@@ -481,13 +696,182 @@ paths:
                   format: email
                 role:
                   type: string
-                  enum: [admin, editor, viewer]
+                  enum: [editor, viewer]
       responses:
         '202':
           description: Invite created or member added
-  /v1/teams/{teamId}/members/{userId}:
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
+  /v1/teams/{teamId}/invites:
+    get:
+      tags: [Teams]
+      operationId: listTeamInvites
+      security:
+        - sessionCookie: []
+      summary: List pending team invites
+      parameters:
+        - $ref: '#/components/parameters/TeamId'
+      responses:
+        '200':
+          description: Pending invites
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invites]
+                properties:
+                  invites:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TeamInvite'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
+  /v1/teams/{teamId}/invites/{inviteId}:
     delete:
       tags: [Teams]
+      operationId: cancelTeamInvite
+      summary: Cancel a pending team invite
+      parameters:
+        - $ref: '#/components/parameters/TeamId'
+        - $ref: '#/components/parameters/InviteId'
+      responses:
+        '204':
+          description: Invite cancelled
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
+  /v1/teams/{teamId}/invites/{inviteId}/resend:
+    post:
+      tags: [Teams]
+      operationId: resendTeamInvite
+      summary: Resend a pending team invite
+      parameters:
+        - $ref: '#/components/parameters/TeamId'
+        - $ref: '#/components/parameters/InviteId'
+      responses:
+        '202':
+          description: Invite resent. For an expired pending invite, resend extends expiresAt and bumps lastSentAt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamInvite'
+        '409':
+          description: "Invite is not pending. Stable error code: invite_not_pending."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
+  /v1/invites/accept:
+    post:
+      tags: [Teams]
+      operationId: acceptTeamInvite
+      description: The request body token identifies the invite; the authenticated user must have a verified email matching the invite email.
+      summary: Accept a team invite
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+      responses:
+        '200':
+          description: Joined team
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+        '410':
+          description: "Invite token expired. Stable error code: invite_token_expired."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: "Invite is not pending because it was already accepted, declined, or cancelled. Stable error code: invite_not_pending."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
+  /v1/invites/decline:
+    post:
+      tags: [Teams]
+      operationId: declineTeamInvite
+      security: []
+      description: The request body token authorizes declining the invite without an authenticated session.
+      summary: Decline a team invite
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+      responses:
+        '204':
+          description: Invite declined
+        '410':
+          description: "Invite token expired. Stable error code: invite_token_expired."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: "Invite is not pending because it was already accepted, declined, or cancelled. Stable error code: invite_not_pending."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
+  /v1/teams/{teamId}/members/{userId}:
+    patch:
+      tags: [Teams]
+      operationId: updateTeamMemberRole
+      summary: Change a team member role
+      parameters:
+        - $ref: '#/components/parameters/TeamId'
+        - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role:
+                  type: string
+                  enum: [editor, viewer]
+      responses:
+        '200':
+          description: Updated member
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamMember'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
+    delete:
+      tags: [Teams]
+      operationId: removeTeamMember
       summary: Remove member from team
       parameters:
         - $ref: '#/components/parameters/TeamId'
@@ -495,10 +879,17 @@ paths:
       responses:
         '204':
           description: Removed
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
 
   /v1/admin/categories:
     get:
       tags: [Admin]
+      operationId: adminListCategories
+      security:
+        - sessionCookie: []
       summary: Admin list all categories
       responses:
         '200':
@@ -513,8 +904,13 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/Category'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
     post:
       tags: [Admin]
+      operationId: adminCreateCategory
       summary: Admin create category
       requestBody:
         required: true
@@ -529,9 +925,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Category'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
   /v1/admin/categories/{categoryId}:
     patch:
       tags: [Admin]
+      operationId: adminUpdateCategory
       summary: Admin update category
       parameters:
         - $ref: '#/components/parameters/CategoryId'
@@ -548,17 +949,29 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Category'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
     delete:
       tags: [Admin]
+      operationId: adminDeactivateCategory
       summary: Admin deactivate category
       parameters:
         - $ref: '#/components/parameters/CategoryId'
       responses:
         '204':
           description: Deactivated
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
   /v1/admin/templates:
     get:
       tags: [Admin]
+      operationId: adminListTemplates
+      security:
+        - sessionCookie: []
       summary: Admin list all templates
       responses:
         '200':
@@ -573,8 +986,13 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/Template'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
     post:
       tags: [Admin]
+      operationId: adminCreateTemplate
       summary: Admin create template
       requestBody:
         required: true
@@ -589,9 +1007,14 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Template'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
   /v1/admin/templates/{templateId}:
     patch:
       tags: [Admin]
+      operationId: adminUpdateTemplate
       summary: Admin update template
       parameters:
         - $ref: '#/components/parameters/TemplateId'
@@ -608,20 +1031,40 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Template'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
     delete:
       tags: [Admin]
+      operationId: adminDeactivateTemplate
       summary: Admin deactivate template
       parameters:
         - $ref: '#/components/parameters/TemplateId'
       responses:
         '204':
           description: Deactivated
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
 components:
   securitySchemes:
     sessionCookie:
       type: apiKey
       in: cookie
       name: flodraw_session
+    csrfToken:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+  responses:
+    ErrorResponse:
+      description: Error response
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
   parameters:
     TeamId:
       name: teamId
@@ -672,10 +1115,24 @@ components:
       schema:
         type: string
         format: uuid
+    InviteId:
+      name: inviteId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
   schemas:
+    CsrfResponse:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
     SignupRequest:
       type: object
       required: [email, password, displayName]
+      description: inviteToken is optional. For email/password signup, the server stores the invite claim on the verification token and attempts acceptance after email verification succeeds. If the invite email does not match the signup email, signup fails with invite_email_mismatch.
       properties:
         email:
           type: string
@@ -685,6 +1142,9 @@ components:
           minLength: 8
         displayName:
           type: string
+        inviteToken:
+          type: string
+          nullable: true
     LoginRequest:
       type: object
       required: [email, password]
@@ -703,7 +1163,7 @@ components:
         teams:
           type: array
           items:
-            $ref: '#/components/schemas/Team'
+            $ref: '#/components/schemas/UserTeam'
     MeResponse:
       allOf:
         - $ref: '#/components/schemas/AuthResponse'
@@ -714,7 +1174,8 @@ components:
               type: boolean
     User:
       type: object
-      required: [id, email, displayName]
+      required: [id, email, displayName, isEmailVerified]
+      description: isEmailVerified is derived from emailVerifiedAt being non-null.
       properties:
         id:
           type: string
@@ -726,6 +1187,12 @@ components:
           type: string
         avatarUrl:
           type: string
+          nullable: true
+        isEmailVerified:
+          type: boolean
+        emailVerifiedAt:
+          type: string
+          format: date-time
           nullable: true
     Team:
       type: object
@@ -739,16 +1206,71 @@ components:
         ownerUserId:
           type: string
           format: uuid
+    UserTeam:
+      allOf:
+        - $ref: '#/components/schemas/Team'
+        - type: object
+          required: [role]
+          properties:
+            role:
+              type: string
+              enum: [owner, editor, viewer]
     TeamMember:
       type: object
-      required: [user, role, createdAt]
+      required: [user, role, createdAt, updatedAt]
       properties:
         user:
           $ref: '#/components/schemas/User'
         role:
           type: string
-          enum: [owner, admin, editor, viewer]
+          enum: [owner, editor, viewer]
         createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    TeamInvite:
+      type: object
+      required: [id, teamId, email, role, status, expiresAt, lastSentAt, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum: [editor, viewer]
+        status:
+          type: string
+          enum: [pending, accepted, declined, cancelled]
+        expiresAt:
+          type: string
+          format: date-time
+        acceptedAt:
+          type: string
+          format: date-time
+          nullable: true
+        declinedAt:
+          type: string
+          format: date-time
+          nullable: true
+        cancelledAt:
+          type: string
+          format: date-time
+          nullable: true
+        lastSentAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
           type: string
           format: date-time
     Category:
@@ -790,10 +1312,12 @@ components:
       allOf:
         - $ref: '#/components/schemas/TemplateSummary'
         - type: object
-          required: [initialPageData, isActive]
+          required: [initialPageData, initialPageDataVersion, isActive]
           properties:
             initialPageData:
               $ref: '#/components/schemas/PageData'
+            initialPageDataVersion:
+              type: integer
             isActive:
               type: boolean
     Folder:
@@ -872,7 +1396,7 @@ components:
               $ref: '#/components/schemas/User'
     PublicPage:
       type: object
-      required: [slug, title, pageData, previewHtml]
+      required: [slug, title, pageData, pageDataVersion, previewHtml]
       properties:
         slug:
           type: string
@@ -880,12 +1404,36 @@ components:
           type: string
         pageData:
           $ref: '#/components/schemas/PageData'
+        pageDataVersion:
+          type: integer
         previewHtml:
           type: string
           nullable: true
     CreatePageRequest:
+      description: If title is omitted, the server uses "Untitled page". templateId and pageData are mutually exclusive. If pageData is provided, pageDataVersion is required. If both templateId and pageData are omitted, the server creates a default empty PageData skeleton for a blank page.
+      oneOf:
+        - $ref: '#/components/schemas/CreateBlankPageRequest'
+        - $ref: '#/components/schemas/CreatePageFromTemplateRequest'
+        - $ref: '#/components/schemas/CreatePageFromDataRequest'
+    CreateBlankPageRequest:
       type: object
+      additionalProperties: false
       required: [teamId]
+      properties:
+        teamId:
+          type: string
+          format: uuid
+        folderIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        title:
+          type: string
+    CreatePageFromTemplateRequest:
+      type: object
+      additionalProperties: false
+      required: [teamId, templateId]
       properties:
         teamId:
           type: string
@@ -898,23 +1446,60 @@ components:
         templateId:
           type: string
           format: uuid
-          nullable: true
         title:
           type: string
-        pageData:
-          $ref: '#/components/schemas/PageData'
-    UpdatePageRequest:
+    CreatePageFromDataRequest:
       type: object
+      additionalProperties: false
+      required: [teamId, pageData, pageDataVersion]
       properties:
-        title:
+        teamId:
           type: string
+          format: uuid
         folderIds:
           type: array
           items:
             type: string
             format: uuid
+        title:
+          type: string
         pageData:
           $ref: '#/components/schemas/PageData'
+        pageDataVersion:
+          type: integer
+    UpdatePageRequest:
+      description: PATCH must include at least title or the pair pageData plus pageDataVersion. pageData is the explicit-save path before realtime collaboration and must be sent with pageDataVersion. pageDataVersion must be greater than or equal to the current page version; downgrades return page_data_version_downgrade. Once a page has active or persisted CRDT state, pageData updates return 409 and writes must enter through collaboration updates.
+      oneOf:
+        - $ref: '#/components/schemas/UpdatePageMetadataRequest'
+        - $ref: '#/components/schemas/UpdatePageDataRequest'
+        - $ref: '#/components/schemas/UpdatePageMetadataAndDataRequest'
+    UpdatePageMetadataRequest:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title:
+          type: string
+    UpdatePageDataRequest:
+      type: object
+      additionalProperties: false
+      required: [pageData, pageDataVersion]
+      properties:
+        pageData:
+          $ref: '#/components/schemas/PageData'
+        pageDataVersion:
+          type: integer
+    UpdatePageMetadataAndDataRequest:
+      type: object
+      additionalProperties: false
+      required: [title, pageData, pageDataVersion]
+      properties:
+        title:
+          type: string
+        pageData:
+          $ref: '#/components/schemas/PageData'
+        pageDataVersion:
+          type: integer
     CreateFolderRequest:
       type: object
       required: [teamId, name]
@@ -938,7 +1523,7 @@ components:
           type: boolean
     UpsertTemplateRequest:
       type: object
-      required: [categoryId, slug, name, initialPageData]
+      required: [categoryId, slug, name, initialPageData, initialPageDataVersion]
       properties:
         categoryId:
           type: string
@@ -952,6 +1537,8 @@ components:
           nullable: true
         initialPageData:
           $ref: '#/components/schemas/PageData'
+        initialPageDataVersion:
+          type: integer
         previewHtml:
           type: string
           nullable: true
@@ -961,12 +1548,10 @@ components:
           type: boolean
     PageData:
       type: object
-      description: Versioned editor page JSON. Based on current flodesk-draw PageData. Keep strict validation in backend implementation.
-      required: [title, backgroundColor, paddingX, paddingY, rows]
+      description: Versioned editor page JSON. The backend validates it by pageDataVersion; page title lives on the Page wrapper, not inside PageData.
+      required: [backgroundColor, paddingX, paddingY, rows]
       additionalProperties: true
       properties:
-        title:
-          type: string
         backgroundColor:
           type: string
         paddingX:
@@ -978,4 +1563,14 @@ components:
           items:
             type: object
             additionalProperties: true
-webhooks: {}
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
