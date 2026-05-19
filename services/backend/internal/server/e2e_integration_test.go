@@ -102,11 +102,16 @@ func newHarness(t *testing.T) *harness {
 	sessions := repository.NewSessionRepo()
 	verifs := repository.NewEmailVerificationRepo()
 
+	categories := repository.NewCategoryRepo()
+	templates := repository.NewTemplateRepo()
+
 	authSvc := service.NewAuthService(cfg, logger, pool, users, teams, sessions, verifs, csrf)
 	verifSvc := service.NewEmailVerificationService(cfg, logger, pool, users, verifs)
 	userSvc := service.NewUserService(pool, users, teams)
+	categorySvc := service.NewCategoryService(pool, categories)
+	templateSvc := service.NewTemplateService(pool, templates, service.NewPreviewHTMLSanitizer())
 
-	srv := server.New(cfg, logger, authSvc, verifSvc, userSvc)
+	srv := server.New(cfg, logger, authSvc, verifSvc, userSvc, categorySvc, templateSvc)
 	mux := chi.NewRouter()
 	srv.Mount(mux)
 

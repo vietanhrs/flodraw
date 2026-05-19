@@ -13,6 +13,8 @@ import (
 	"github.com/vietanhrs/flodraw/services/backend/internal/service"
 )
 
+const errCodeNotFound = "not_found"
+
 // errorBody is the OpenAPI Error schema.
 type errorBody struct {
 	Code    string         `json:"code"`
@@ -49,6 +51,14 @@ func writeServiceError(w http.ResponseWriter, logger *slog.Logger, err error) {
 		writeError(w, http.StatusGone, "verification_token_expired", "verification token has expired")
 	case errors.Is(err, service.ErrVerificationTokenConsumed):
 		writeError(w, http.StatusGone, "verification_token_consumed", "verification token already used")
+	case errors.Is(err, service.ErrCategoryNotFound):
+		writeError(w, http.StatusNotFound, errCodeNotFound, "category not found")
+	case errors.Is(err, service.ErrCategorySlugInUse):
+		writeError(w, http.StatusConflict, "slug_in_use", "category slug already in use")
+	case errors.Is(err, service.ErrTemplateNotFound):
+		writeError(w, http.StatusNotFound, errCodeNotFound, "template not found")
+	case errors.Is(err, service.ErrTemplateSlugInUse):
+		writeError(w, http.StatusConflict, "slug_in_use", "template slug already in use")
 	default:
 		logger.Error("unhandled service error", slog.Any("error", err))
 		writeError(w, http.StatusInternalServerError, "internal_error", "an unexpected error occurred")
@@ -102,6 +112,86 @@ func toTeamBodies(teams []repository.UserTeam) []teamBody {
 	out := make([]teamBody, 0, len(teams))
 	for _, t := range teams {
 		out = append(out, teamBody{ID: t.ID, Name: t.Name, OwnerUserID: t.OwnerUserID, Role: t.Role})
+	}
+	return out
+}
+
+// ----- Category / Template response bodies (OpenAPI) -----
+
+type categoryBody struct {
+	ID        uuid.UUID `json:"id"`
+	Slug      string    `json:"slug"`
+	Name      string    `json:"name"`
+	SortOrder int       `json:"sortOrder"`
+	IsActive  bool      `json:"isActive"`
+}
+
+func toCategoryBody(c repository.Category) categoryBody {
+	return categoryBody{
+		ID:        c.ID,
+		Slug:      c.Slug,
+		Name:      c.Name,
+		SortOrder: c.SortOrder,
+		IsActive:  c.IsActive,
+	}
+}
+
+func toCategoryBodies(cs []repository.Category) []categoryBody {
+	out := make([]categoryBody, 0, len(cs))
+	for _, c := range cs {
+		out = append(out, toCategoryBody(c))
+	}
+	return out
+}
+
+type templateSummaryBody struct {
+	ID          uuid.UUID `json:"id"`
+	CategoryID  uuid.UUID `json:"categoryId"`
+	Slug        string    `json:"slug"`
+	Name        string    `json:"name"`
+	Description *string   `json:"description"`
+	PreviewHTML *string   `json:"previewHtml"`
+}
+
+type templateBody struct {
+	templateSummaryBody
+	InitialPageData        json.RawMessage `json:"initialPageData"`
+	InitialPageDataVersion int             `json:"initialPageDataVersion"`
+	IsActive               bool            `json:"isActive"`
+}
+
+func toTemplateSummaryBody(t repository.Template) templateSummaryBody {
+	return templateSummaryBody{
+		ID:          t.ID,
+		CategoryID:  t.CategoryID,
+		Slug:        t.Slug,
+		Name:        t.Name,
+		Description: t.Description,
+		PreviewHTML: t.PreviewHTML,
+	}
+}
+
+func toTemplateSummaryBodies(ts []repository.Template) []templateSummaryBody {
+	out := make([]templateSummaryBody, 0, len(ts))
+	for _, t := range ts {
+		out = append(out, toTemplateSummaryBody(t))
+	}
+	return out
+}
+
+func toTemplateBody(t repository.Template) templateBody {
+	return templateBody{
+		templateSummaryBody:    toTemplateSummaryBody(t),
+		InitialPageData:        t.InitialPageData,
+		InitialPageDataVersion: t.InitialPageDataVersion,
+		IsActive:               t.IsActive,
+	}
+}
+
+func toTemplateBodies(ts []repository.Template) []templateBody {
+	out := make([]templateBody, 0, len(ts))
+	for _, t := range ts {
+		out = append(out, toTemplateBody(t))
 	}
 	return out
 }
