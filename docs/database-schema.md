@@ -66,7 +66,7 @@ CREATE TABLE teams (
 CREATE TABLE team_members (
   team_id UUID NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  role TEXT NOT NULL CHECK (role IN ('owner', 'admin', 'editor', 'viewer')),
+  role TEXT NOT NULL CHECK (role IN ('owner', 'editor', 'viewer')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (team_id, user_id)
 );
@@ -75,7 +75,7 @@ CREATE TABLE team_invites (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   team_id UUID NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
   email TEXT NOT NULL,
-  role TEXT NOT NULL CHECK (role IN ('admin', 'editor', 'viewer')),
+  role TEXT NOT NULL CHECK (role IN ('editor', 'viewer')),
   token_hash TEXT NOT NULL UNIQUE,
   invited_by UUID NOT NULL REFERENCES users(id),
   accepted_by UUID REFERENCES users(id),
@@ -139,7 +139,6 @@ CREATE TABLE pages (
   preview_html TEXT,
   published_slug TEXT UNIQUE,
   published_at TIMESTAMPTZ,
-  unpublished_at TIMESTAMPTZ,
   created_by UUID NOT NULL REFERENCES users(id),
   updated_by UUID REFERENCES users(id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -151,9 +150,18 @@ CREATE TABLE folder_pages (
   folder_id UUID NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
   page_id UUID NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
   sort_order INTEGER NOT NULL DEFAULT 0,
-  added_by UUID REFERENCES users(id),
+  added_by UUID NOT NULL REFERENCES users(id),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (folder_id, page_id)
+);
+
+CREATE TABLE page_publish_events (
+  id BIGSERIAL PRIMARY KEY,
+  page_id UUID NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+  event_type TEXT NOT NULL CHECK (event_type IN ('publish', 'unpublish')),
+  slug TEXT,
+  created_by UUID NOT NULL REFERENCES users(id),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE page_versions (
@@ -209,11 +217,56 @@ CREATE INDEX idx_categories_active_sort ON categories(is_active, sort_order);
 CREATE INDEX idx_templates_category_active_sort ON templates(category_id, is_active, sort_order);
 CREATE INDEX idx_folders_team_active ON folders(team_id) WHERE deleted_at IS NULL;
 CREATE INDEX idx_pages_team_active_updated ON pages(team_id, updated_at DESC) WHERE deleted_at IS NULL;
-CREATE INDEX idx_pages_published_slug ON pages(published_slug) WHERE published_at IS NOT NULL AND unpublished_at IS NULL AND deleted_at IS NULL;
+CREATE INDEX idx_pages_published_slug ON pages(published_slug) WHERE published_at IS NOT NULL AND deleted_at IS NULL;
 CREATE INDEX idx_folder_pages_page ON folder_pages(page_id);
 CREATE INDEX idx_folder_pages_folder_sort ON folder_pages(folder_id, sort_order);
 CREATE INDEX idx_page_versions_page_version ON page_versions(page_id, version_number DESC);
 CREATE INDEX idx_collaboration_updates_page_id ON page_collaboration_updates(page_id, id);
+CREATE INDEX idx_page_publish_events_page_created ON page_publish_events(page_id, created_at DESC);
+```
+
+## Integrity Rules
+
+```sql
+CREATE OR REPLACE FUNCTION ensure_team_owner_member()
+RETURNS TRIGGER AS $$
+DECLARE
+  expected_owner UUID;
+BEGIN
+  IF NEW.role = 'owner' THEN
+    SELECT owner_user_id INTO expected_owner FROM teams WHERE id = NEW.team_id;
+    IF expected_owner IS DISTINCT FROM NEW.user_id THEN
+      RAISE EXCEPTION 'team_members owner must match teams.owner_user_id';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_team_members_owner_consistency
+BEFORE INSERT OR UPDATE ON team_members
+FOR EACH ROW EXECUTE FUNCTION ensure_team_owner_member();
+
+CREATE OR REPLACE FUNCTION ensure_team_owner_membership()
+RETURNS TRIGGER AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM team_members
+    WHERE team_id = NEW.id
+      AND user_id = NEW.owner_user_id
+      AND role = 'owner'
+  ) THEN
+    RAISE EXCEPTION 'teams.owner_user_id must have a matching team_members owner row';
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE CONSTRAINT TRIGGER trg_teams_owner_membership
+AFTER INSERT OR UPDATE OF owner_user_id ON teams
+DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW EXECUTE FUNCTION ensure_team_owner_membership();
 ```
 
 ## Notes
@@ -221,6 +274,10 @@ CREATE INDEX idx_collaboration_updates_page_id ON page_collaboration_updates(pag
 - Soft delete pages and folders to support recovery and avoid breaking collaboration history.
 - Keep admin delete for categories/templates as deactivate by default.
 - Store `updated_by` on pages so list views can show “updated by whom” without loading audit tables.
+- `pages.title` is the source of truth. `page_data` should not contain a separate title field in the backend contract; legacy imports copy `page_data.title` into `pages.title`.
+- `pages.preview_html` is generated from `page_data` and stored as a cache for list previews and public rendering.
 - A page can appear in multiple folders through `folder_pages`.
 - `teams.owner_user_id` enforces the requirement that each user can own/manage only one team.
-- Public pages are active when `published_at IS NOT NULL`, `unpublished_at IS NULL`, and `deleted_at IS NULL`.
+- `team_members` owner rows must match `teams.owner_user_id`; enforce this with a trigger because it depends on another table.
+- Public pages are active when `published_at IS NOT NULL` and `deleted_at IS NULL`; unpublish clears `published_at` and records an event in `page_publish_events`.
+- `page_versions` are snapshotted on explicit save and publish for MVP. Retention policy is TBD.

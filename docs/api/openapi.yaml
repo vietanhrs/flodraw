@@ -257,32 +257,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Page'
-  /v1/pages/{pageId}/folders:
-    post:
-      tags: [Pages]
-      summary: Replace the folders that contain a page
-      parameters:
-        - $ref: '#/components/parameters/PageId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [folderIds]
-              properties:
-                folderIds:
-                  type: array
-                  items:
-                    type: string
-                    format: uuid
-      responses:
-        '200':
-          description: Updated page
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Page'
   /v1/pages/{pageId}/folders/{folderId}:
     put:
       tags: [Pages]
@@ -481,7 +455,7 @@ paths:
                   format: email
                 role:
                   type: string
-                  enum: [admin, editor, viewer]
+                  enum: [editor, viewer]
       responses:
         '202':
           description: Invite created or member added
@@ -747,7 +721,7 @@ components:
           $ref: '#/components/schemas/User'
         role:
           type: string
-          enum: [owner, admin, editor, viewer]
+          enum: [owner, editor, viewer]
         createdAt:
           type: string
           format: date-time
@@ -908,11 +882,6 @@ components:
       properties:
         title:
           type: string
-        folderIds:
-          type: array
-          items:
-            type: string
-            format: uuid
         pageData:
           $ref: '#/components/schemas/PageData'
     CreateFolderRequest:
@@ -961,12 +930,10 @@ components:
           type: boolean
     PageData:
       type: object
-      description: Versioned editor page JSON. Based on current flodesk-draw PageData. Keep strict validation in backend implementation.
-      required: [title, backgroundColor, paddingX, paddingY, rows]
+      description: Versioned editor page JSON. The backend validates it by pageDataVersion; page title lives on the Page wrapper, not inside PageData.
+      required: [backgroundColor, paddingX, paddingY, rows]
       additionalProperties: true
       properties:
-        title:
-          type: string
         backgroundColor:
           type: string
         paddingX:
