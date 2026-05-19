@@ -22,6 +22,7 @@ internal/
   repository/            # PostgreSQL via pgx + sqlc (placeholder)
   auth/                  # OAuth, sessions, CSRF, middleware (placeholder)
   realtime/              # CRDT rooms, presence, snapshot lifecycle (placeholder)
+migrations/              # golang-migrate SQL files (.up.sql / .down.sql)
 ```
 
 ## Stack
@@ -66,3 +67,41 @@ make test          # go test ./...
 make test-race     # with -race -shuffle=on (CI default)
 make lint          # golangci-lint run ./...
 ```
+
+## Database & migrations
+
+PostgreSQL is the only datastore. Schema is documented in
+[`docs/database-schema.md`](../../docs/database-schema.md) and applied via
+[`golang-migrate`](https://github.com/golang-migrate/migrate) files under
+[`migrations/`](migrations/).
+
+```bash
+make db-up              # podman: start postgres:18-alpine on 127.0.0.1:5432
+make migrate-up         # apply all pending migrations
+make migrate-version    # show the current applied version
+make db-shell           # psql REPL into the dev container
+make migrate-down       # roll back exactly one migration
+make migrate-reset      # down -all then up (destructive; dev only)
+make migrate-new NAME=add_foo  # create empty 0000NN_add_foo.{up,down}.sql pair
+make db-down            # stop the dev container (data is in-memory, lost on stop)
+```
+
+Tooling installs (one-time, both go to `~/go/bin`):
+
+```bash
+go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
+# optional: lint
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+```
+
+If `migrate` isn't on `PATH`, override per call: `MIGRATE=~/go/bin/migrate make migrate-up`.
+
+Override the DB target with `DATABASE_URL=...`:
+
+```bash
+DATABASE_URL=postgres://user:pass@host:5432/db?sslmode=require make migrate-up
+```
+
+**Recovering a dirty state.** If a migration crashes mid-apply, `migrate` marks
+the version dirty. Inspect manually, then `make migrate-force V=<version>` to
+clear the dirty flag once the schema is consistent.
