@@ -47,7 +47,8 @@ func (s *Server) routeAuth(r chi.Router) {
 	r.Post("/logout", notImplemented)
 	r.Get("/google/start", notImplemented)
 	r.Get("/google/callback", notImplemented)
-	r.Post("/verify-email", notImplemented)
+	r.Post("/email/verification", notImplemented)
+	r.Post("/email/verification/confirm", notImplemented)
 }
 
 func (s *Server) routeCategories(r chi.Router) {
@@ -67,7 +68,7 @@ func (s *Server) routePages(r chi.Router) {
 	r.Delete("/{pageID}", notImplemented)
 	r.Post("/{pageID}/duplicate", notImplemented)
 	r.Post("/{pageID}/publish", notImplemented)
-	r.Post("/{pageID}/unpublish", notImplemented)
+	r.Delete("/{pageID}/publish", notImplemented)
 	r.Put("/{pageID}/folders/{folderID}", notImplemented)
 	r.Delete("/{pageID}/folders/{folderID}", notImplemented)
 	r.Get("/{pageID}/collaboration", s.handleCollaboration)
@@ -76,12 +77,14 @@ func (s *Server) routePages(r chi.Router) {
 func (s *Server) routeFolders(r chi.Router) {
 	r.Get("/", notImplemented)
 	r.Post("/", notImplemented)
+	r.Get("/{folderID}", notImplemented)
 	r.Patch("/{folderID}", notImplemented)
 	r.Delete("/{folderID}", notImplemented)
 }
 
 func (s *Server) routeTeams(r chi.Router) {
 	r.Get("/{teamID}/members", notImplemented)
+	r.Post("/{teamID}/members", notImplemented)
 	r.Patch("/{teamID}/members/{userID}", notImplemented)
 	r.Delete("/{teamID}/members/{userID}", notImplemented)
 	r.Get("/{teamID}/invites", notImplemented)
