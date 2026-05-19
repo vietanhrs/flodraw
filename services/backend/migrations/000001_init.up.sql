@@ -314,7 +314,11 @@ DECLARE
 BEGIN
   SELECT team_id INTO folder_team FROM folders WHERE id = NEW.folder_id AND deleted_at IS NULL;
   SELECT team_id INTO page_team FROM pages WHERE id = NEW.page_id AND deleted_at IS NULL;
-  IF folder_team IS DISTINCT FROM page_team THEN
+  -- A missing parent (soft-deleted or absent) leaves the variable NULL.
+  -- NULL IS DISTINCT FROM NULL evaluates to FALSE, so we cannot rely on
+  -- IS DISTINCT FROM alone: it would let a folder_pages row through when
+  -- both parents are soft-deleted. Require both parents present.
+  IF folder_team IS NULL OR page_team IS NULL OR folder_team <> page_team THEN
     RAISE EXCEPTION 'folder_pages folder and page must belong to the same active team';
   END IF;
   RETURN NEW;

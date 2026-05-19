@@ -324,7 +324,10 @@ DECLARE
 BEGIN
   SELECT team_id INTO folder_team FROM folders WHERE id = NEW.folder_id AND deleted_at IS NULL;
   SELECT team_id INTO page_team FROM pages WHERE id = NEW.page_id AND deleted_at IS NULL;
-  IF folder_team IS DISTINCT FROM page_team THEN
+  -- Both parents must be present and active. NULL IS DISTINCT FROM NULL is
+  -- FALSE in Postgres, so a plain IS DISTINCT FROM check would silently let
+  -- through inserts where both parents are soft-deleted.
+  IF folder_team IS NULL OR page_team IS NULL OR folder_team <> page_team THEN
     RAISE EXCEPTION 'folder_pages folder and page must belong to the same active team';
   END IF;
   RETURN NEW;
