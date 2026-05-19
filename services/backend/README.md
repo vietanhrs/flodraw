@@ -62,10 +62,28 @@ searched at `./flodraw.yaml`, `$HOME/.flodraw/config.yaml`, `/etc/flodraw/`.
 ## Build
 
 ```bash
-make build         # produces ./bin/backend with version/commit/date embedded
-make test          # go test ./...
-make test-race     # with -race -shuffle=on (CI default)
-make lint          # golangci-lint run ./...
+make build              # produces ./bin/backend with version/commit/date embedded
+make test               # go test ./... (unit only)
+make test-race          # with -race -shuffle=on (CI default)
+make test-integration   # build-tagged integration tests; needs Postgres up
+make lint               # golangci-lint run ./...
+```
+
+## Auth & sessions
+
+Step 6 implements `/v1/auth/{csrf,signup,login,logout,email/verification,email/verification/confirm}` and `/v1/me`. Google OAuth routes return 501 (lands in a follow-up). See [`docs/technical-design.md`](../../docs/technical-design.md#auth-and-authorization) for the model and [`docs/api/openapi.yaml`](../../docs/api/openapi.yaml) for the wire contracts.
+
+- **Passwords**: argon2id, PHC format, OWASP-recommended parameters. Tunable via `FLODRAW_AUTH_ARGON2_*`.
+- **Sessions**: 32-byte token from `crypto/rand` in an `HttpOnly + Secure + SameSite` cookie; only the SHA-256 hash lives in Postgres.
+- **CSRF**: stateless `HMAC-SHA256(secret, session.id)`. Required on session-authenticated mutating endpoints via the `X-CSRF-Token` header (issued by `GET /v1/auth/csrf`). Public mutators (signup, login, OAuth, verification confirm) do not require it.
+- **Email enumeration**: login always returns `invalid_credentials` and runs a dummy argon2 verify when the email is unknown, so response time is uniform.
+- **Personal team**: signup creates a personal owner team in the same transaction (honors the deferred constraint trigger from migration 0001).
+
+Required env (see [`.env.example`](.env.example)):
+
+```bash
+FLODRAW_DATABASE_DSN=postgres://flodraw:flodraw@localhost:5432/flodraw?sslmode=disable
+FLODRAW_AUTH_CSRF_SECRET=<at least 32 bytes>
 ```
 
 ## Database & migrations

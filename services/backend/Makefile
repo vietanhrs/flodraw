@@ -25,7 +25,7 @@ DATABASE_URL ?= postgres://$(PG_USER):$(PG_PASS)@127.0.0.1:$(PG_PORT)/$(PG_DB)?s
 MIGRATE      ?= migrate
 MIGRATIONS   := ./migrations
 
-.PHONY: build run test test-race lint lint-fix fmt tidy vet clean \
+.PHONY: build run test test-race test-integration lint lint-fix fmt tidy vet clean \
 	db-up db-down db-shell db-wait \
 	migrate-up migrate-down migrate-reset migrate-new migrate-version migrate-force
 
@@ -41,6 +41,11 @@ test:
 
 test-race:
 	go test -race -shuffle=on -count=1 ./...
+
+# Requires a running Postgres reachable at $(DATABASE_URL) (or FLODRAW_TEST_DSN
+# for tests). `make db-up && make migrate-up` boots a local container.
+test-integration:
+	FLODRAW_TEST_DSN="$(DATABASE_URL)" go test -tags=integration -count=1 ./...
 
 lint:
 	golangci-lint run ./...

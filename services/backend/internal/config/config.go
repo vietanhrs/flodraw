@@ -7,6 +7,8 @@ package config
 
 import (
 	"fmt"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/spf13/viper"
@@ -17,6 +19,7 @@ type Config struct {
 	Log      LogConfig      `mapstructure:"log"`
 	HTTP     HTTPConfig     `mapstructure:"http"`
 	Database DatabaseConfig `mapstructure:"database"`
+	Auth     AuthConfig     `mapstructure:"auth"`
 }
 
 // LogConfig controls log level and output format.
@@ -34,10 +37,59 @@ type HTTPConfig struct {
 	ShutdownTimeout time.Duration `mapstructure:"shutdown-timeout"`
 }
 
-// DatabaseConfig holds the PostgreSQL DSN. The pool is configured by the
-// repository layer when it is added in action plan step 5.
+// DatabaseConfig holds connection settings for the PostgreSQL pool.
 type DatabaseConfig struct {
-	DSN string `mapstructure:"dsn"`
+	DSN             string        `mapstructure:"dsn"`
+	MaxConns        int32         `mapstructure:"max-conns"`
+	MinConns        int32         `mapstructure:"min-conns"`
+	MaxConnLifetime time.Duration `mapstructure:"max-conn-lifetime"`
+	MaxConnIdleTime time.Duration `mapstructure:"max-conn-idle-time"`
+	HealthCheckPing time.Duration `mapstructure:"health-check-ping"`
+}
+
+// AuthConfig holds auth/session policy: cookie attributes, session TTL, and
+// the CSRF signing secret. The CSRF secret is required at startup; sessions
+// will not function without it.
+type AuthConfig struct {
+	CSRFSecret       string        `mapstructure:"csrf-secret"`
+	SessionTTL       time.Duration `mapstructure:"session-ttl"`
+	VerificationTTL  time.Duration `mapstructure:"verification-ttl"`
+	PasswordMinLen   int           `mapstructure:"password-min-len"`
+	Cookie           CookieConfig  `mapstructure:"cookie"`
+	PersonalTeamName string        `mapstructure:"personal-team-name"`
+	Argon2           Argon2Config  `mapstructure:"argon2"`
+}
+
+// CookieConfig configures the session cookie. SameSite accepts "lax",
+// "strict", or "none". For cross-site deployments use "none" with Secure=true.
+type CookieConfig struct {
+	Name     string `mapstructure:"name"`
+	Domain   string `mapstructure:"domain"`
+	Path     string `mapstructure:"path"`
+	Secure   bool   `mapstructure:"secure"`
+	SameSite string `mapstructure:"same-site"`
+}
+
+// Argon2Config exposes argon2id parameters so they can be tuned per
+// environment. Defaults follow OWASP guidance (2023).
+type Argon2Config struct {
+	MemoryKiB   uint32 `mapstructure:"memory-kib"`
+	Iterations  uint32 `mapstructure:"iterations"`
+	Parallelism uint8  `mapstructure:"parallelism"`
+	SaltLen     uint32 `mapstructure:"salt-len"`
+	KeyLen      uint32 `mapstructure:"key-len"`
+}
+
+// SameSiteMode returns the parsed http.SameSite value for the cookie config.
+func (c CookieConfig) SameSiteMode() http.SameSite {
+	switch strings.ToLower(c.SameSite) {
+	case "strict":
+		return http.SameSiteStrictMode
+	case "none":
+		return http.SameSiteNoneMode
+	default:
+		return http.SameSiteLaxMode
+	}
 }
 
 // Load resolves configuration from viper into a Config and validates it.
@@ -63,6 +115,26 @@ func setDefaults() {
 	viper.SetDefault("http.read-timeout", 15*time.Second)
 	viper.SetDefault("http.write-timeout", 30*time.Second)
 	viper.SetDefault("http.shutdown-timeout", 30*time.Second)
+
+	viper.SetDefault("database.max-conns", 25)
+	viper.SetDefault("database.min-conns", 2)
+	viper.SetDefault("database.max-conn-lifetime", 1*time.Hour)
+	viper.SetDefault("database.max-conn-idle-time", 30*time.Minute)
+	viper.SetDefault("database.health-check-ping", 1*time.Minute)
+
+	viper.SetDefault("auth.session-ttl", 30*24*time.Hour)
+	viper.SetDefault("auth.verification-ttl", 24*time.Hour)
+	viper.SetDefault("auth.password-min-len", 8)
+	viper.SetDefault("auth.personal-team-name", "Personal")
+	viper.SetDefault("auth.cookie.name", "flodraw_session")
+	viper.SetDefault("auth.cookie.path", "/")
+	viper.SetDefault("auth.cookie.secure", true)
+	viper.SetDefault("auth.cookie.same-site", "lax")
+	viper.SetDefault("auth.argon2.memory-kib", uint32(64*1024))
+	viper.SetDefault("auth.argon2.iterations", uint32(3))
+	viper.SetDefault("auth.argon2.parallelism", uint8(4))
+	viper.SetDefault("auth.argon2.salt-len", uint32(16))
+	viper.SetDefault("auth.argon2.key-len", uint32(32))
 }
 
 func (c *Config) validate() error {
@@ -78,6 +150,26 @@ func (c *Config) validate() error {
 	}
 	if c.HTTP.Addr == "" {
 		return fmt.Errorf("http.addr is required")
+	}
+	if c.Database.DSN == "" {
+		return fmt.Errorf("database.dsn is required")
+	}
+	if len(c.Auth.CSRFSecret) < 32 {
+		return fmt.Errorf("auth.csrf-secret must be at least 32 bytes")
+	}
+	if c.Auth.SessionTTL <= 0 {
+		return fmt.Errorf("auth.session-ttl must be positive")
+	}
+	if c.Auth.VerificationTTL <= 0 {
+		return fmt.Errorf("auth.verification-ttl must be positive")
+	}
+	if c.Auth.PasswordMinLen < 8 {
+		return fmt.Errorf("auth.password-min-len must be at least 8")
+	}
+	switch strings.ToLower(c.Auth.Cookie.SameSite) {
+	case "lax", "strict", "none":
+	default:
+		return fmt.Errorf("invalid auth.cookie.same-site %q (allowed: lax, strict, none)", c.Auth.Cookie.SameSite)
 	}
 	return nil
 }
