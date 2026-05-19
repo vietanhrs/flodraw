@@ -366,10 +366,61 @@ func TestE2E_EmailVerificationFlow(t *testing.T) {
 	me := decodeAuth(t, body)
 	is.True(me.User.IsEmailVerified)
 
-	// Re-confirming with the same token → 410.
+	// Re-confirming with the same token → 410 verification_token_consumed.
 	resp, body = h.do(t, h.client(t), http.MethodPost, "/v1/auth/email/verification/confirm", map[string]any{
 		"token": rawToken,
 	}, nil)
 	is.Equal(http.StatusGone, resp.StatusCode)
+	is.Contains(string(body), "verification_token_consumed")
+}
+
+func TestE2E_EmailVerificationDistinguishesStates(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+	must := require.New(t)
+
+	// Seed a user so we have a valid user_id to attach tokens to.
+	resp, _ := h.do(t, h.client(t), http.MethodPost, "/v1/auth/signup", map[string]any{
+		"email":       "states@example.com",
+		"password":    "supersecret",
+		"displayName": "States",
+	}, nil)
+	must.Equal(http.StatusCreated, resp.StatusCode)
+
+	// Case A: unknown token hash → verification_token_invalid.
+	resp, body := h.do(t, h.client(t), http.MethodPost, "/v1/auth/email/verification/confirm", map[string]any{
+		"token": "completely-unknown-token-value",
+	}, nil)
+	is.Equal(http.StatusGone, resp.StatusCode)
 	is.Contains(string(body), "verification_token_invalid")
+
+	// Case B: token exists but expired → verification_token_expired.
+	expiredRaw, expiredHash, err := auth.GenerateSessionToken()
+	must.NoError(err)
+	_, err = h.pool.Exec(context.Background(),
+		`INSERT INTO email_verification_tokens (user_id, email, token_hash, expires_at)
+		 SELECT id, email, $1, now() - interval '1 hour' FROM users WHERE email = $2`,
+		expiredHash, "states@example.com")
+	must.NoError(err)
+
+	resp, body = h.do(t, h.client(t), http.MethodPost, "/v1/auth/email/verification/confirm", map[string]any{
+		"token": expiredRaw,
+	}, nil)
+	is.Equal(http.StatusGone, resp.StatusCode)
+	is.Contains(string(body), "verification_token_expired")
+
+	// Case C: token exists and is already consumed → verification_token_consumed.
+	consumedRaw, consumedHash, err := auth.GenerateSessionToken()
+	must.NoError(err)
+	_, err = h.pool.Exec(context.Background(),
+		`INSERT INTO email_verification_tokens (user_id, email, token_hash, expires_at, consumed_at)
+		 SELECT id, email, $1, now() + interval '1 hour', now() FROM users WHERE email = $2`,
+		consumedHash, "states@example.com")
+	must.NoError(err)
+
+	resp, body = h.do(t, h.client(t), http.MethodPost, "/v1/auth/email/verification/confirm", map[string]any{
+		"token": consumedRaw,
+	}, nil)
+	is.Equal(http.StatusGone, resp.StatusCode)
+	is.Contains(string(body), "verification_token_consumed")
 }

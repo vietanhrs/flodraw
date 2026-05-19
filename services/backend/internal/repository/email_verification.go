@@ -46,13 +46,15 @@ RETURNING id, created_at`
 	return t, nil
 }
 
-// GetActiveTokenByHash returns the verification token if it is unconsumed
-// and not expired.
-func (r *EmailVerificationRepo) GetActiveTokenByHash(ctx context.Context, q Querier, hash string) (EmailVerificationToken, error) {
+// GetTokenByHash returns the verification token regardless of consumed_at
+// or expires_at state. The service layer inspects those fields so it can
+// surface distinct stable error codes (verification_token_consumed vs
+// verification_token_expired vs verification_token_invalid) per OpenAPI.
+func (r *EmailVerificationRepo) GetTokenByHash(ctx context.Context, q Querier, hash string) (EmailVerificationToken, error) {
 	const sql = `
 SELECT id, user_id, email, token_hash, pending_invite_token_hash, expires_at, consumed_at, created_at
 FROM email_verification_tokens
-WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > now()`
+WHERE token_hash = $1`
 	var t EmailVerificationToken
 	row := q.QueryRow(ctx, sql, hash)
 	if err := row.Scan(&t.ID, &t.UserID, &t.Email, &t.TokenHash, &t.PendingInviteTokenHash, &t.ExpiresAt, &t.ConsumedAt, &t.CreatedAt); err != nil {

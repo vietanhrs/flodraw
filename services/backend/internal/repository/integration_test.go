@@ -248,11 +248,22 @@ func TestEmailVerificationRepo_LifeCycle(t *testing.T) {
 	must.NoError(err)
 	is.NotEqual(uuid.Nil, created.ID)
 
-	got, err := repo.GetActiveTokenByHash(context.Background(), pool, "verif-hash")
+	// GetTokenByHash returns the row regardless of state. The service layer
+	// inspects consumed_at / expires_at to decide the stable error code.
+	got, err := repo.GetTokenByHash(context.Background(), pool, "verif-hash")
 	must.NoError(err)
 	is.Equal(created.ID, got.ID)
+	is.Nil(got.ConsumedAt)
+	is.True(got.ExpiresAt.After(time.Now()))
 
 	must.NoError(repo.MarkConsumed(context.Background(), pool, created.ID, time.Now().UTC()))
-	_, err = repo.GetActiveTokenByHash(context.Background(), pool, "verif-hash")
+
+	// After consume, the row is still findable but ConsumedAt is set.
+	got, err = repo.GetTokenByHash(context.Background(), pool, "verif-hash")
+	must.NoError(err)
+	must.NotNil(got.ConsumedAt)
+
+	// An unknown hash still returns ErrNotFound.
+	_, err = repo.GetTokenByHash(context.Background(), pool, "no-such-hash")
 	is.ErrorIs(err, repository.ErrNotFound)
 }

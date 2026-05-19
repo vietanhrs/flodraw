@@ -74,6 +74,11 @@ func (s *EmailVerificationService) Send(ctx context.Context, userID uuid.UUID) (
 // Confirm consumes the verification token and marks the user verified. The
 // optional invite token claim is logged for now; team-invite acceptance is
 // wired in step 9.
+//
+// Token state is split into three sentinels so the HTTP layer can return
+// the stable error codes the OpenAPI documents for the 410 response:
+// verification_token_invalid (no such token), verification_token_consumed
+// (already used), verification_token_expired (past expires_at).
 func (s *EmailVerificationService) Confirm(ctx context.Context, rawToken string) error {
 	if rawToken == "" {
 		return ErrVerificationTokenInvalid
@@ -82,12 +87,22 @@ func (s *EmailVerificationService) Confirm(ctx context.Context, rawToken string)
 
 	now := time.Now().UTC()
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		tok, err := s.verifs.GetActiveTokenByHash(ctx, tx, hash)
+		tok, err := s.verifs.GetTokenByHash(ctx, tx, hash)
 		if err != nil {
 			if errors.Is(err, repository.ErrNotFound) {
 				return ErrVerificationTokenInvalid
 			}
 			return fmt.Errorf("lookup verification token: %w", err)
+		}
+		// Order matters: a token that was consumed and is now also expired
+		// should surface "consumed" because resend/retry UX differs — the
+		// client should request a new token, not assume the same one will
+		// work after a clock fix.
+		if tok.ConsumedAt != nil {
+			return ErrVerificationTokenConsumed
+		}
+		if !tok.ExpiresAt.After(now) {
+			return ErrVerificationTokenExpired
 		}
 		if err := s.verifs.MarkConsumed(ctx, tx, tok.ID, now); err != nil {
 			return fmt.Errorf("mark verification consumed: %w", err)

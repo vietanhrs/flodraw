@@ -2,7 +2,6 @@ package server
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 
@@ -108,12 +107,8 @@ func (s *Server) handleConfirmEmailVerification(w http.ResponseWriter, r *http.R
 		return
 	}
 	if err := s.emailVerificationService.Confirm(r.Context(), req.Token); err != nil {
-		// Map a generic "not found" to the verification_token_invalid code so
-		// callers see the OpenAPI-stated error codes for the 410 response.
-		if errors.Is(err, service.ErrVerificationTokenInvalid) {
-			writeError(w, http.StatusGone, "verification_token_invalid", "verification token is invalid")
-			return
-		}
+		// writeServiceError maps all three stable codes
+		// (verification_token_invalid / _consumed / _expired) to 410.
 		writeServiceError(w, s.logger, err)
 		return
 	}
