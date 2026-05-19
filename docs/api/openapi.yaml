@@ -1,0 +1,981 @@
+openapi: 3.1.0
+info:
+  title: flodraw API
+  version: 0.1.0
+  description: REST API draft for the backend-enabled flodraw monorepo.
+servers:
+  - url: https://api.flodraw.local
+security:
+  - sessionCookie: []
+tags:
+  - name: Auth
+  - name: Categories
+  - name: Templates
+  - name: Pages
+  - name: Folders
+  - name: Teams
+  - name: Admin
+paths:
+  /v1/auth/signup:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Sign up with email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignupRequest'
+      responses:
+        '201':
+          description: Created session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+  /v1/auth/login:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Log in with email and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Created session
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+  /v1/auth/google/start:
+    get:
+      tags: [Auth]
+      security: []
+      summary: Start Google OAuth
+      responses:
+        '302':
+          description: Redirect to Google OAuth
+  /v1/auth/google/callback:
+    get:
+      tags: [Auth]
+      security: []
+      summary: Google OAuth callback
+      responses:
+        '302':
+          description: Redirect back to web app with session cookie set
+  /v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke current session
+      responses:
+        '204':
+          description: Logged out
+  /v1/me:
+    get:
+      tags: [Auth]
+      summary: Get current user and teams
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MeResponse'
+
+  /v1/categories:
+    get:
+      tags: [Categories]
+      summary: List active template categories
+      responses:
+        '200':
+          description: Categories
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [categories]
+                properties:
+                  categories:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Category'
+
+  /v1/templates:
+    get:
+      tags: [Templates]
+      summary: List active templates
+      parameters:
+        - name: categoryId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Templates
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [templates]
+                properties:
+                  templates:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TemplateSummary'
+  /v1/templates/{templateId}:
+    get:
+      tags: [Templates]
+      summary: Get template details
+      parameters:
+        - $ref: '#/components/parameters/TemplateId'
+      responses:
+        '200':
+          description: Template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Template'
+
+  /v1/pages:
+    get:
+      tags: [Pages]
+      summary: List pages visible to current user
+      parameters:
+        - $ref: '#/components/parameters/TeamIdQuery'
+        - name: folderId
+          in: query
+          description: Return pages that appear in this folder.
+          schema:
+            type: string
+            format: uuid
+        - name: published
+          in: query
+          schema:
+            type: boolean
+        - name: q
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Pages
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [pages]
+                properties:
+                  pages:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PageSummary'
+    post:
+      tags: [Pages]
+      summary: Create a page
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePageRequest'
+      responses:
+        '201':
+          description: Page created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+  /v1/pages/{pageId}:
+    get:
+      tags: [Pages]
+      summary: Get page metadata and content
+      parameters:
+        - $ref: '#/components/parameters/PageId'
+      responses:
+        '200':
+          description: Page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+    patch:
+      tags: [Pages]
+      summary: Update page metadata or snapshot
+      parameters:
+        - $ref: '#/components/parameters/PageId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePageRequest'
+      responses:
+        '200':
+          description: Updated page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+    delete:
+      tags: [Pages]
+      summary: Soft-delete a page
+      parameters:
+        - $ref: '#/components/parameters/PageId'
+      responses:
+        '204':
+          description: Deleted
+  /v1/pages/{pageId}/duplicate:
+    post:
+      tags: [Pages]
+      summary: Duplicate a page
+      parameters:
+        - $ref: '#/components/parameters/PageId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                folderIds:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        '201':
+          description: Duplicated page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+  /v1/pages/{pageId}/folders:
+    post:
+      tags: [Pages]
+      summary: Replace the folders that contain a page
+      parameters:
+        - $ref: '#/components/parameters/PageId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [folderIds]
+              properties:
+                folderIds:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+      responses:
+        '200':
+          description: Updated page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+  /v1/pages/{pageId}/folders/{folderId}:
+    put:
+      tags: [Pages]
+      summary: Add a page to a folder
+      parameters:
+        - $ref: '#/components/parameters/PageId'
+        - $ref: '#/components/parameters/FolderId'
+      responses:
+        '204':
+          description: Added
+    delete:
+      tags: [Pages]
+      summary: Remove a page from a folder
+      parameters:
+        - $ref: '#/components/parameters/PageId'
+        - $ref: '#/components/parameters/FolderId'
+      responses:
+        '204':
+          description: Removed
+  /v1/pages/{pageId}/publish:
+    post:
+      tags: [Pages]
+      summary: Publish a page to a public URL
+      parameters:
+        - $ref: '#/components/parameters/PageId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                slug:
+                  type: string
+      responses:
+        '200':
+          description: Published page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+    delete:
+      tags: [Pages]
+      summary: Unpublish a page
+      parameters:
+        - $ref: '#/components/parameters/PageId'
+      responses:
+        '200':
+          description: Unpublished page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Page'
+  /v1/public/pages/{slug}:
+    get:
+      tags: [Pages]
+      security: []
+      summary: Get a published page by public slug
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Published page render payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicPage'
+  /v1/pages/{pageId}/collaboration:
+    get:
+      tags: [Pages]
+      summary: Realtime collaboration WebSocket endpoint
+      description: Upgrade to WebSocket. The socket carries authenticated document update and presence messages.
+      parameters:
+        - $ref: '#/components/parameters/PageId'
+      responses:
+        '101':
+          description: Switching Protocols
+
+  /v1/folders:
+    get:
+      tags: [Folders]
+      summary: List folders
+      parameters:
+        - $ref: '#/components/parameters/TeamIdQuery'
+      responses:
+        '200':
+          description: Folders
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [folders]
+                properties:
+                  folders:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Folder'
+    post:
+      tags: [Folders]
+      summary: Create folder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFolderRequest'
+      responses:
+        '201':
+          description: Folder created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Folder'
+  /v1/folders/{folderId}:
+    get:
+      tags: [Folders]
+      summary: Preview folder and contained pages
+      parameters:
+        - $ref: '#/components/parameters/FolderId'
+      responses:
+        '200':
+          description: Folder with pages
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FolderDetail'
+    patch:
+      tags: [Folders]
+      summary: Rename folder
+      parameters:
+        - $ref: '#/components/parameters/FolderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+      responses:
+        '200':
+          description: Updated folder
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Folder'
+    delete:
+      tags: [Folders]
+      summary: Delete folder without deleting pages
+      parameters:
+        - $ref: '#/components/parameters/FolderId'
+      responses:
+        '204':
+          description: Deleted
+
+  /v1/teams/{teamId}/members:
+    get:
+      tags: [Teams]
+      summary: List team members
+      parameters:
+        - $ref: '#/components/parameters/TeamId'
+      responses:
+        '200':
+          description: Members
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [members]
+                properties:
+                  members:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TeamMember'
+    post:
+      tags: [Teams]
+      summary: Invite or add a team member by email
+      parameters:
+        - $ref: '#/components/parameters/TeamId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email:
+                  type: string
+                  format: email
+                role:
+                  type: string
+                  enum: [admin, editor, viewer]
+      responses:
+        '202':
+          description: Invite created or member added
+  /v1/teams/{teamId}/members/{userId}:
+    delete:
+      tags: [Teams]
+      summary: Remove member from team
+      parameters:
+        - $ref: '#/components/parameters/TeamId'
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '204':
+          description: Removed
+
+  /v1/admin/categories:
+    get:
+      tags: [Admin]
+      summary: Admin list all categories
+      responses:
+        '200':
+          description: Categories
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [categories]
+                properties:
+                  categories:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Category'
+    post:
+      tags: [Admin]
+      summary: Admin create category
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertCategoryRequest'
+      responses:
+        '201':
+          description: Created category
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+  /v1/admin/categories/{categoryId}:
+    patch:
+      tags: [Admin]
+      summary: Admin update category
+      parameters:
+        - $ref: '#/components/parameters/CategoryId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertCategoryRequest'
+      responses:
+        '200':
+          description: Updated category
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+    delete:
+      tags: [Admin]
+      summary: Admin deactivate category
+      parameters:
+        - $ref: '#/components/parameters/CategoryId'
+      responses:
+        '204':
+          description: Deactivated
+  /v1/admin/templates:
+    get:
+      tags: [Admin]
+      summary: Admin list all templates
+      responses:
+        '200':
+          description: Templates
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [templates]
+                properties:
+                  templates:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Template'
+    post:
+      tags: [Admin]
+      summary: Admin create template
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertTemplateRequest'
+      responses:
+        '201':
+          description: Created template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Template'
+  /v1/admin/templates/{templateId}:
+    patch:
+      tags: [Admin]
+      summary: Admin update template
+      parameters:
+        - $ref: '#/components/parameters/TemplateId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpsertTemplateRequest'
+      responses:
+        '200':
+          description: Updated template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Template'
+    delete:
+      tags: [Admin]
+      summary: Admin deactivate template
+      parameters:
+        - $ref: '#/components/parameters/TemplateId'
+      responses:
+        '204':
+          description: Deactivated
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: flodraw_session
+  parameters:
+    TeamId:
+      name: teamId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    TeamIdQuery:
+      name: teamId
+      in: query
+      required: true
+      schema:
+        type: string
+        format: uuid
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    PageId:
+      name: pageId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    FolderId:
+      name: folderId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    CategoryId:
+      name: categoryId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    TemplateId:
+      name: templateId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    SignupRequest:
+      type: object
+      required: [email, password, displayName]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+        displayName:
+          type: string
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+    AuthResponse:
+      type: object
+      required: [user, teams]
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        teams:
+          type: array
+          items:
+            $ref: '#/components/schemas/Team'
+    MeResponse:
+      allOf:
+        - $ref: '#/components/schemas/AuthResponse'
+        - type: object
+          required: [isAdmin]
+          properties:
+            isAdmin:
+              type: boolean
+    User:
+      type: object
+      required: [id, email, displayName]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+        avatarUrl:
+          type: string
+          nullable: true
+    Team:
+      type: object
+      required: [id, name, ownerUserId]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        ownerUserId:
+          type: string
+          format: uuid
+    TeamMember:
+      type: object
+      required: [user, role, createdAt]
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        role:
+          type: string
+          enum: [owner, admin, editor, viewer]
+        createdAt:
+          type: string
+          format: date-time
+    Category:
+      type: object
+      required: [id, slug, name, sortOrder, isActive]
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        name:
+          type: string
+        sortOrder:
+          type: integer
+        isActive:
+          type: boolean
+    TemplateSummary:
+      type: object
+      required: [id, categoryId, slug, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        categoryId:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        previewHtml:
+          type: string
+          nullable: true
+    Template:
+      allOf:
+        - $ref: '#/components/schemas/TemplateSummary'
+        - type: object
+          required: [initialPageData, isActive]
+          properties:
+            initialPageData:
+              $ref: '#/components/schemas/PageData'
+            isActive:
+              type: boolean
+    Folder:
+      type: object
+      required: [id, teamId, name, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    FolderDetail:
+      allOf:
+        - $ref: '#/components/schemas/Folder'
+        - type: object
+          required: [pages]
+          properties:
+            pages:
+              type: array
+              items:
+                $ref: '#/components/schemas/PageSummary'
+    PageSummary:
+      type: object
+      required: [id, teamId, title, updatedAt, updatedBy]
+      properties:
+        id:
+          type: string
+          format: uuid
+        teamId:
+          type: string
+          format: uuid
+        folderIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        title:
+          type: string
+        publishedSlug:
+          type: string
+          nullable: true
+        publishedUrl:
+          type: string
+          nullable: true
+        previewHtml:
+          type: string
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+        updatedBy:
+          $ref: '#/components/schemas/User'
+    Page:
+      allOf:
+        - $ref: '#/components/schemas/PageSummary'
+        - type: object
+          required: [pageData, pageDataVersion, createdAt, createdBy]
+          properties:
+            pageData:
+              $ref: '#/components/schemas/PageData'
+            pageDataVersion:
+              type: integer
+            createdAt:
+              type: string
+              format: date-time
+            createdBy:
+              $ref: '#/components/schemas/User'
+    PublicPage:
+      type: object
+      required: [slug, title, pageData, previewHtml]
+      properties:
+        slug:
+          type: string
+        title:
+          type: string
+        pageData:
+          $ref: '#/components/schemas/PageData'
+        previewHtml:
+          type: string
+          nullable: true
+    CreatePageRequest:
+      type: object
+      required: [teamId]
+      properties:
+        teamId:
+          type: string
+          format: uuid
+        folderIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        templateId:
+          type: string
+          format: uuid
+          nullable: true
+        title:
+          type: string
+        pageData:
+          $ref: '#/components/schemas/PageData'
+    UpdatePageRequest:
+      type: object
+      properties:
+        title:
+          type: string
+        folderIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        pageData:
+          $ref: '#/components/schemas/PageData'
+    CreateFolderRequest:
+      type: object
+      required: [teamId, name]
+      properties:
+        teamId:
+          type: string
+          format: uuid
+        name:
+          type: string
+    UpsertCategoryRequest:
+      type: object
+      required: [slug, name]
+      properties:
+        slug:
+          type: string
+        name:
+          type: string
+        sortOrder:
+          type: integer
+        isActive:
+          type: boolean
+    UpsertTemplateRequest:
+      type: object
+      required: [categoryId, slug, name, initialPageData]
+      properties:
+        categoryId:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        initialPageData:
+          $ref: '#/components/schemas/PageData'
+        previewHtml:
+          type: string
+          nullable: true
+        sortOrder:
+          type: integer
+        isActive:
+          type: boolean
+    PageData:
+      type: object
+      description: Versioned editor page JSON. Based on current flodesk-draw PageData. Keep strict validation in backend implementation.
+      required: [title, backgroundColor, paddingX, paddingY, rows]
+      additionalProperties: true
+      properties:
+        title:
+          type: string
+        backgroundColor:
+          type: string
+        paddingX:
+          type: number
+        paddingY:
+          type: number
+        rows:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+webhooks: {}
