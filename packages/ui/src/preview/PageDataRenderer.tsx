@@ -4,7 +4,7 @@ export interface PageData {
   backgroundColor?: string
   paddingX?: number
   paddingY?: number
-  rows?: PageDataRow[]
+  rows?: unknown[]
 }
 
 export interface PageDataRow {
@@ -68,6 +68,12 @@ const blockContent = (block: PageDataBlock) => {
   return <span>{block.type ?? 'Empty block'}</span>
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null
+
+const toPageDataRow = (value: unknown): PageDataRow =>
+  isRecord(value) ? (value as PageDataRow) : {}
+
 export const PageDataRenderer = ({
   pageData,
   previewHtml,
@@ -94,7 +100,8 @@ export const PageDataRenderer = ({
   return (
     <div className="fd-page-renderer" style={style}>
       <div className="fd-page-renderer__inner">
-        {(pageData.rows ?? []).map((row, rowIndex) => {
+        {(pageData.rows ?? []).map((rowValue, rowIndex) => {
+          const row = toPageDataRow(rowValue)
           const blocks =
             row.blocks ??
             row.columns?.flatMap((column) => column.blocks ?? []) ??

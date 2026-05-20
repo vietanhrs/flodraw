@@ -179,6 +179,7 @@ type templateSummaryBody struct {
 	Name        string    `json:"name"`
 	Description *string   `json:"description"`
 	PreviewHTML *string   `json:"previewHtml"`
+	SortOrder   int       `json:"sortOrder"`
 }
 
 type templateBody struct {
@@ -196,6 +197,7 @@ func toTemplateSummaryBody(t repository.Template) templateSummaryBody {
 		Name:        t.Name,
 		Description: t.Description,
 		PreviewHTML: t.PreviewHTML,
+		SortOrder:   t.SortOrder,
 	}
 }
 

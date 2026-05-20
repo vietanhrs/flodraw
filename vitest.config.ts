@@ -18,7 +18,26 @@ export default defineConfig({
       '@flodraw/contracts': fileURLToPath(
         new URL('./packages/contracts/src/index.ts', import.meta.url),
       ),
+      react: fileURLToPath(
+        new URL('./apps/admin/node_modules/react', import.meta.url),
+      ),
+      'react-dom': fileURLToPath(
+        new URL('./apps/admin/node_modules/react-dom', import.meta.url),
+      ),
+      'react/jsx-runtime': fileURLToPath(
+        new URL(
+          './apps/admin/node_modules/react/jsx-runtime.js',
+          import.meta.url,
+        ),
+      ),
+      'react/jsx-dev-runtime': fileURLToPath(
+        new URL(
+          './apps/admin/node_modules/react/jsx-dev-runtime.js',
+          import.meta.url,
+        ),
+      ),
     },
+    dedupe: ['react', 'react-dom'],
   },
   test: {
     environment: 'jsdom',

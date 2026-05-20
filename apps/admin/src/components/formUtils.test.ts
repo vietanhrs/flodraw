@@ -108,6 +108,7 @@ describe('formUtils', () => {
           description: null,
           previewHtml: null,
           isActive: true,
+          sortOrder: 2,
           initialPageData: { rows: [] },
           initialPageDataVersion: 3,
         },

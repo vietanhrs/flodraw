@@ -43,7 +43,7 @@ export interface TemplateSummary {
   description?: string | null
   previewHtml?: string | null
   isActive: boolean
-  sortOrder?: number
+  sortOrder: number
 }
 
 export interface Template extends TemplateSummary {

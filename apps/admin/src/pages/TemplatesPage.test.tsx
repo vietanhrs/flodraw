@@ -80,6 +80,33 @@ describe('TemplatesPage', () => {
     expect(screen.getByText('Inactive')).toBeInTheDocument()
   })
 
+  it('renders PageData previews when template preview HTML is absent', () => {
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <AppProviders>
+          <TemplatesPage
+            categories={categories}
+            templates={[
+              {
+                ...templates[0],
+                previewHtml: null,
+                initialPageData: {
+                  rows: [
+                    {
+                      blocks: [{ text: 'Preview rendered from PageData' }],
+                    },
+                  ],
+                },
+              },
+            ]}
+          />
+        </AppProviders>
+      </SWRConfig>,
+    )
+
+    expect(screen.getByText('Preview rendered from PageData')).toBeInTheDocument()
+  })
+
   it('filters templates by search query', async () => {
     const user = userEvent.setup()
     renderPage()

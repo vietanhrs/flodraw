@@ -3,6 +3,10 @@ import type { ReactNode } from 'react'
 
 import type { CategoryOption } from '../categories/CategoryControls'
 import { CategoryTag } from '../categories/CategoryControls'
+import {
+  PageDataRenderer,
+  type PageData,
+} from '../preview/PageDataRenderer'
 
 export const TEMPLATE_PREVIEW_WIDTH = 600
 export const TEMPLATE_PREVIEW_HEIGHT = 785
@@ -50,6 +54,7 @@ interface TemplatePreviewCardProps {
   title: string
   category?: CategoryOption
   previewHtml?: string | null
+  initialPageData?: PageData | null
   actions?: ReactNode
   onPrimaryAction?: () => void
   primaryActionLabel?: string
@@ -59,12 +64,15 @@ export const TemplatePreviewCard = ({
   title,
   category,
   previewHtml,
+  initialPageData,
   actions,
   onPrimaryAction,
   primaryActionLabel = 'Preview',
 }: TemplatePreviewCardProps) => (
   <article className="fd-template-card">
-    <PreviewFrame title={`${title} preview`} html={previewHtml} />
+    <PreviewFrame title={`${title} preview`} html={previewHtml}>
+      <PageDataRenderer pageData={initialPageData} />
+    </PreviewFrame>
     <Stack gap="xs">
       {category ? <CategoryTag category={category} /> : null}
       <Text tag="h3" size="l" weight="medium" color="shade13">

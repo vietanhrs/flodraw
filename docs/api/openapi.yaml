@@ -1310,7 +1310,7 @@ components:
           type: boolean
     TemplateSummary:
       type: object
-      required: [id, categoryId, slug, name]
+      required: [id, categoryId, slug, name, sortOrder]
       properties:
         id:
           type: string
@@ -1328,6 +1328,8 @@ components:
         previewHtml:
           type: string
           nullable: true
+        sortOrder:
+          type: integer
     Template:
       allOf:
         - $ref: '#/components/schemas/TemplateSummary'

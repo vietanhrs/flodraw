@@ -168,6 +168,7 @@ export const TemplatesPage = ({
                       : undefined
                   }
                   previewHtml={template.previewHtml}
+                  initialPageData={template.initialPageData}
                   actions={
                     <>
                       <StatusPill isActive={template.isActive} />
