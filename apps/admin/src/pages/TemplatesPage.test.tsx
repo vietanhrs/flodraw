@@ -134,6 +134,9 @@ describe('TemplatesPage', () => {
       { rows: [{ columns: {} }] },
       { rows: [{ blocks: [null] }] },
       { rows: [{ columns: [null] }] },
+      { rows: [{ blocks: [{ html: {} }] }] },
+      { rows: [{ blocks: [{ text: {} }] }] },
+      { rows: [{ blocks: [{ type: {} }] }] },
     ]) {
       const { unmount } = render(
         <SWRConfig value={{ provider: () => new Map() }}>

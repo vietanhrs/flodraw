@@ -51,21 +51,25 @@ const SandboxedHtmlFrame = ({
 )
 
 const blockContent = (block: PageDataBlock) => {
-  if (block.html) {
+  const html = typeof block.html === 'string' ? block.html : ''
+  const text = typeof block.text === 'string' ? block.text : ''
+  const type = typeof block.type === 'string' ? block.type : ''
+
+  if (html) {
     return (
       <SandboxedHtmlFrame
-        title={block.type ? `${block.type} block preview` : 'HTML block preview'}
-        html={block.html}
+        title={type ? `${type} block preview` : 'HTML block preview'}
+        html={html}
         className="fd-page-renderer__block-frame"
       />
     )
   }
 
-  if (block.text) {
-    return <p>{block.text}</p>
+  if (text) {
+    return <p>{text}</p>
   }
 
-  return <span>{block.type ?? 'Empty block'}</span>
+  return <span>{type || 'Empty block'}</span>
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
