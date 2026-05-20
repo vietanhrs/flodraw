@@ -30,6 +30,7 @@ export const PreviewFrame = ({
       <iframe
         title={title}
         srcDoc={html}
+        sandbox=""
         aria-hidden="true"
         tabIndex={-1}
         className="fd-preview-frame__iframe"

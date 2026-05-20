@@ -32,9 +32,33 @@ interface PageDataRendererProps {
   fallback?: ReactNode
 }
 
+const SandboxedHtmlFrame = ({
+  title,
+  html,
+  className,
+}: {
+  title: string
+  html: string
+  className: string
+}) => (
+  <iframe
+    title={title}
+    srcDoc={html}
+    sandbox=""
+    className={className}
+    loading="lazy"
+  />
+)
+
 const blockContent = (block: PageDataBlock) => {
   if (block.html) {
-    return <div dangerouslySetInnerHTML={{ __html: block.html }} />
+    return (
+      <SandboxedHtmlFrame
+        title={block.type ? `${block.type} block preview` : 'HTML block preview'}
+        html={block.html}
+        className="fd-page-renderer__block-frame"
+      />
+    )
   }
 
   if (block.text) {
@@ -51,9 +75,10 @@ export const PageDataRenderer = ({
 }: PageDataRendererProps) => {
   if (previewHtml) {
     return (
-      <div
-        className="fd-page-renderer"
-        dangerouslySetInnerHTML={{ __html: previewHtml }}
+      <SandboxedHtmlFrame
+        title="Page preview"
+        html={previewHtml}
+        className="fd-page-renderer fd-page-renderer__iframe"
       />
     )
   }

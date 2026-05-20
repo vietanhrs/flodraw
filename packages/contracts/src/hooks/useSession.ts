@@ -11,8 +11,11 @@ export const useSession = () => {
   const storeTeams = useSessionStore((state) => state.teams)
 
   const swr = useSWR('session.me', async () => {
+    const service = authService()
+
     try {
-      const result = await authService().me()
+      const result = await service.me()
+      await service.ensureCsrf()
       setSession({ ...result.user, isAdmin: result.isAdmin }, result.teams)
       return result
     } catch (error) {

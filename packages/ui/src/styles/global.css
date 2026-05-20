@@ -421,6 +421,13 @@ textarea {
   color: #1f1a17;
 }
 
+.fd-page-renderer__iframe {
+  display: block;
+  width: 100%;
+  min-height: 100%;
+  border: 0;
+}
+
 .fd-page-renderer__inner {
   max-width: 960px;
   margin: 0 auto;
@@ -438,6 +445,14 @@ textarea {
   border-radius: 8px;
   padding: 16px;
   background: rgba(255, 255, 255, 0.7);
+}
+
+.fd-page-renderer__block-frame {
+  display: block;
+  width: 100%;
+  min-height: 160px;
+  border: 0;
+  background: transparent;
 }
 
 .fd-dialog-actions {

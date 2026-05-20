@@ -7,6 +7,23 @@ export interface ApiClientOptions {
   getCsrfToken?: () => string | null | undefined
 }
 
+export const CSRF_STORAGE_KEY = 'flodraw.csrfToken'
+
+export const getStoredCsrfToken = () => {
+  if (typeof sessionStorage === 'undefined') return null
+  return sessionStorage.getItem(CSRF_STORAGE_KEY)
+}
+
+export const setStoredCsrfToken = (token: string) => {
+  if (typeof sessionStorage === 'undefined') return
+  sessionStorage.setItem(CSRF_STORAGE_KEY, token)
+}
+
+export const clearStoredCsrfToken = () => {
+  if (typeof sessionStorage === 'undefined') return
+  sessionStorage.removeItem(CSRF_STORAGE_KEY)
+}
+
 export const createApiClient = ({
   baseURL = '/v1',
   getCsrfToken,
@@ -31,7 +48,7 @@ export const createApiClient = ({
 }
 
 export const apiClient = createApiClient({
-  getCsrfToken: () => sessionStorage.getItem('flodraw.csrfToken'),
+  getCsrfToken: getStoredCsrfToken,
 })
 
 export class ApiError extends Error {
