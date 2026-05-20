@@ -7,7 +7,10 @@ export type {
   PublicPage,
   SignupPayload,
   Team,
+  Template,
   TemplateSummary,
+  UpsertCategoryPayload,
+  UpsertTemplatePayload,
   User,
 } from './types'
 export {
@@ -18,9 +21,17 @@ export {
   toApiError,
 } from './services/http'
 export { authService } from './services/auth'
+export { adminService } from './services/admin'
 export { catalogService } from './services/catalog'
 export { pageService } from './services/pages'
 export { useSessionStore } from './state/sessionStore'
 export { useLogout, useSession } from './hooks/useSession'
+export {
+  adminKeys,
+  useAdminCatalogMutations,
+  useAdminCategories,
+  useAdminTemplate,
+  useAdminTemplates,
+} from './hooks/useAdminCatalog'
 export { useCategories, useTemplates } from './hooks/useCatalog'
 export { usePublicPage } from './hooks/usePublicPage'

@@ -43,6 +43,12 @@ export interface TemplateSummary {
   description?: string | null
   previewHtml?: string | null
   isActive: boolean
+  sortOrder?: number
+}
+
+export interface Template extends TemplateSummary {
+  initialPageData: PageData
+  initialPageDataVersion: number
 }
 
 export interface PageData {
@@ -70,4 +76,23 @@ export interface SignupPayload {
   password: string
   displayName: string
   inviteToken?: string
+}
+
+export interface UpsertCategoryPayload {
+  slug: string
+  name: string
+  sortOrder?: number
+  isActive?: boolean
+}
+
+export interface UpsertTemplatePayload {
+  categoryId: string
+  slug: string
+  name: string
+  description?: string | null
+  initialPageData: PageData
+  initialPageDataVersion: number
+  previewHtml?: string | null
+  sortOrder?: number
+  isActive?: boolean
 }
