@@ -22,6 +22,7 @@ import (
 
 	"github.com/vietanhrs/flodraw/services/backend/internal/auth"
 	"github.com/vietanhrs/flodraw/services/backend/internal/config"
+	"github.com/vietanhrs/flodraw/services/backend/internal/realtime"
 	"github.com/vietanhrs/flodraw/services/backend/internal/repository"
 	"github.com/vietanhrs/flodraw/services/backend/internal/server"
 	"github.com/vietanhrs/flodraw/services/backend/internal/service"
@@ -110,19 +111,23 @@ func newHarness(t *testing.T) *harness {
 	folders := repository.NewFolderRepo()
 	pageVersions := repository.NewPageVersionRepo()
 	publishEvents := repository.NewPagePublishEventRepo()
+	collaboration := repository.NewPageCollaborationRepo()
 
 	authSvc := service.NewAuthService(cfg, logger, pool, users, teams, sessions, verifs, csrf)
 	verifSvc := service.NewEmailVerificationService(cfg, logger, pool, users, verifs)
 	userSvc := service.NewUserService(pool, users, teams)
 	categorySvc := service.NewCategoryService(pool, categories)
 	templateSvc := service.NewTemplateService(pool, templates, service.NewPreviewHTMLSanitizer())
-	pageSvc := service.NewPageService(cfg, logger, pool, pages, folders, pageVersions, publishEvents, templates, users, teams)
+	pageSvc := service.NewPageService(cfg, logger, pool, pages, folders, pageVersions, publishEvents, templates, users, teams, collaboration)
 	folderSvc := service.NewFolderService(pool, folders, pages, users, teams)
 	teamSvc := service.NewTeamService(cfg, logger, pool, teams, users)
 	authSvc.SetInviteLookup(teamSvc)
 	verifSvc.SetInviteAcceptor(teamSvc)
 
-	srv := server.New(cfg, logger, authSvc, verifSvc, userSvc, categorySvc, templateSvc, pageSvc, folderSvc, teamSvc)
+	hub := realtime.NewHub(pool, collaboration, logger)
+	pageSvc.SetRealtimeProbe(hub)
+
+	srv := server.New(cfg, logger, authSvc, verifSvc, userSvc, categorySvc, templateSvc, pageSvc, folderSvc, teamSvc, hub)
 	mux := chi.NewRouter()
 	srv.Mount(mux)
 

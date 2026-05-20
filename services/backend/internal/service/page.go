@@ -27,23 +27,50 @@ const DefaultPageTitle = "Untitled page"
 // nor an explicit pageData payload is provided.
 var emptyPageDataSkeleton = json.RawMessage(`{"backgroundColor":"#ffffff","paddingX":0,"paddingY":0,"rows":[]}`)
 
+// RealtimeProbe lets the page service ask whether a realtime room is
+// currently active for a page without taking a hard dependency on the
+// realtime package. The hub satisfies this interface; tests can stub it.
+type RealtimeProbe interface {
+	IsRoomActive(pageID uuid.UUID) bool
+}
+
+// noRealtime is the default RealtimeProbe used when the service is wired
+// without an active hub (e.g. CLI tools, some tests). It reports no room.
+type noRealtime struct{}
+
+// IsRoomActive always returns false for noRealtime.
+func (noRealtime) IsRoomActive(uuid.UUID) bool { return false }
+
+// PageAccess is the projection returned by ResolvePageAccess for the
+// realtime upgrade handler: the team role of the caller for this page.
+type PageAccess struct {
+	PageID uuid.UUID
+	TeamID uuid.UUID
+	Role   string
+}
+
 // PageService owns page use cases: create/list/get/update/delete/duplicate,
 // publish/unpublish, and folder linkage. Authorization is enforced at every
 // entry point against team_members.
 type PageService struct {
-	cfg           *config.Config
-	logger        *slog.Logger
-	pool          *pgxpool.Pool
-	pages         *repository.PageRepo
-	folders       *repository.FolderRepo
-	pageVersions  *repository.PageVersionRepo
-	publishEvents *repository.PagePublishEventRepo
-	templates     *repository.TemplateRepo
-	users         *repository.UserRepo
-	teams         *repository.TeamRepo
+	cfg            *config.Config
+	logger         *slog.Logger
+	pool           *pgxpool.Pool
+	pages          *repository.PageRepo
+	folders        *repository.FolderRepo
+	pageVersions   *repository.PageVersionRepo
+	publishEvents  *repository.PagePublishEventRepo
+	templates      *repository.TemplateRepo
+	users          *repository.UserRepo
+	teams          *repository.TeamRepo
+	collaboration  *repository.PageCollaborationRepo
+	realtime       RealtimeProbe
 }
 
-// NewPageService wires deps.
+// NewPageService wires deps. collaboration may be nil during early bring-up
+// (it is required once the realtime endpoint ships); a nil value disables
+// the persisted-CRDT 409 gate but UpdatePage still works for title-only
+// PATCH calls.
 func NewPageService(
 	cfg *config.Config,
 	logger *slog.Logger,
@@ -55,12 +82,52 @@ func NewPageService(
 	templates *repository.TemplateRepo,
 	users *repository.UserRepo,
 	teams *repository.TeamRepo,
+	collaboration *repository.PageCollaborationRepo,
 ) *PageService {
 	return &PageService{
 		cfg: cfg, logger: logger, pool: pool,
 		pages: pages, folders: folders, pageVersions: pageVersions,
 		publishEvents: publishEvents, templates: templates, users: users, teams: teams,
+		collaboration: collaboration,
+		realtime:      noRealtime{},
 	}
+}
+
+// SetRealtimeProbe installs the realtime hub so PATCH pageData can return
+// 409 when a room is currently live for the page. Called once at startup
+// after the hub is constructed.
+func (s *PageService) SetRealtimeProbe(p RealtimeProbe) {
+	if p == nil {
+		s.realtime = noRealtime{}
+		return
+	}
+	s.realtime = p
+}
+
+// ResolvePageAccess loads a page, ensures it is active, and returns the
+// caller's team role. Used by the realtime WebSocket handler to authorize
+// the upgrade and decide whether the connection may produce updates.
+// Viewers receive their role; the realtime layer rejects them so the
+// service stays role-agnostic.
+func (s *PageService) ResolvePageAccess(ctx context.Context, pageID, actorID uuid.UUID) (PageAccess, error) {
+	page, err := s.pages.GetPageByID(ctx, s.pool, pageID)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return PageAccess{}, ErrPageNotFound
+		}
+		return PageAccess{}, err
+	}
+	if !pageActive(page) {
+		return PageAccess{}, ErrPageNotFound
+	}
+	role, err := s.teams.GetMembership(ctx, s.pool, page.TeamID, actorID)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return PageAccess{}, ErrForbidden
+		}
+		return PageAccess{}, fmt.Errorf("check team membership: %w", err)
+	}
+	return PageAccess{PageID: page.ID, TeamID: page.TeamID, Role: role}, nil
 }
 
 // PageWithMeta bundles a page row with its folder ids and resolved
@@ -264,6 +331,21 @@ func (s *PageService) UpdatePage(ctx context.Context, pageID uuid.UUID, in Updat
 		}
 		if *in.PageDataVersion < page.PageDataVersion {
 			return nil, ErrPageDataVersionDowngrade
+		}
+		// Per docs/technical-design.md L140: once a page has an active
+		// CRDT room or persisted CRDT state, direct PATCH pageData must
+		// return 409. Title-only patches still pass through.
+		if s.realtime != nil && s.realtime.IsRoomActive(pageID) {
+			return nil, ErrPageHasCRDTState
+		}
+		if s.collaboration != nil {
+			has, err := s.collaboration.HasAnyData(ctx, s.pool, pageID)
+			if err != nil {
+				return nil, fmt.Errorf("check collaboration data: %w", err)
+			}
+			if has {
+				return nil, ErrPageHasCRDTState
+			}
 		}
 		v := *in.PageDataVersion
 		newVersion = &v

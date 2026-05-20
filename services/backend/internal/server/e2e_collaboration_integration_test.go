@@ -1,0 +1,300 @@
+//go:build integration
+
+package server_test
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/vietanhrs/flodraw/services/backend/internal/realtime"
+)
+
+// dialCollab opens a websocket connection to the collaboration endpoint
+// for pageID, carrying the session cookie from u.client's jar. The Origin
+// header is left unset on purpose: coder/websocket does not require it on
+// server side when missing, which mirrors how non-browser clients connect.
+func dialCollab(t *testing.T, h *harness, u *userSession, pageID string) *websocket.Conn {
+	t.Helper()
+	wsURL := strings.Replace(h.srv.URL, "http://", "ws://", 1) + "/v1/pages/" + pageID + "/collaboration"
+
+	// Build a *http.Request so we can copy cookies from the jar manually
+	// — websocket.Dial does not consult cookie jars on its own.
+	req, err := http.NewRequest(http.MethodGet, h.srv.URL+"/v1/pages/"+pageID+"/collaboration", nil)
+	require.NoError(t, err)
+	cookies := u.client.Jar.Cookies(req.URL)
+	hdr := http.Header{}
+	for _, c := range cookies {
+		hdr.Add("Cookie", c.Name+"="+c.Value)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, resp, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: hdr})
+	require.NoError(t, err, "ws dial; resp: %+v", resp)
+	t.Cleanup(func() { _ = conn.Close(websocket.StatusNormalClosure, "test done") })
+	return conn
+}
+
+// readServerMessage decodes the next ServerMessage envelope or fails the test.
+func readServerMessage(t *testing.T, conn *websocket.Conn) realtime.ServerMessage {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	mt, raw, err := conn.Read(ctx)
+	require.NoError(t, err)
+	require.Equal(t, websocket.MessageText, mt)
+	var msg realtime.ServerMessage
+	require.NoError(t, json.Unmarshal(raw, &msg))
+	return msg
+}
+
+// writeClientMessage sends a ClientMessage envelope.
+func writeClientMessage(t *testing.T, conn *websocket.Conn, msg realtime.ClientMessage) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	raw, err := json.Marshal(msg)
+	require.NoError(t, err)
+	require.NoError(t, conn.Write(ctx, websocket.MessageText, raw))
+}
+
+// makePage creates a blank page in the user's personal team and returns its id.
+func makePage(t *testing.T, h *harness, u *userSession) string {
+	t.Helper()
+	resp, body := h.do(t, u.client, http.MethodPost, "/v1/pages",
+		map[string]any{"teamId": u.teamID}, u.withCSRF())
+	require.Equal(t, http.StatusCreated, resp.StatusCode, "body: %s", body)
+	var page struct{ ID string `json:"id"` }
+	require.NoError(t, json.Unmarshal(body, &page))
+	return page.ID
+}
+
+func TestE2E_Collaboration_RequiresSession(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+
+	// Build a no-cookie client and try to upgrade.
+	c := h.client(t)
+	wsURL := strings.Replace(h.srv.URL, "http://", "ws://", 1) + "/v1/pages/" + "00000000-0000-0000-0000-000000000000" + "/collaboration"
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, resp, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPClient: c})
+	is.Error(err, "unauthenticated upgrade must fail")
+	if resp != nil {
+		is.Equal(http.StatusUnauthorized, resp.StatusCode)
+	}
+}
+
+func TestE2E_Collaboration_JoinAndDocUpdateBroadcast(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+	must := require.New(t)
+
+	owner := signupSession(t, h, "owner-collab@example.com")
+	pageID := makePage(t, h, owner)
+
+	// First connection: owner joins.
+	c1 := dialCollab(t, h, owner, pageID)
+	writeClientMessage(t, c1, realtime.ClientMessage{Type: realtime.MsgTypeJoin, DisplayName: "Owner"})
+
+	joined := readServerMessage(t, c1)
+	is.Equal(realtime.MsgTypeJoined, joined.Type)
+	is.NotEmpty(joined.ConnectionID)
+	is.Equal("owner", joined.Role)
+
+	// Followed by presence-list (empty — no other peers yet).
+	presence := readServerMessage(t, c1)
+	is.Equal(realtime.MsgTypePresenceList, presence.Type)
+	is.Empty(presence.Presences, "no other peers expected at this point")
+
+	// Second connection: same user opens another tab. Server must broadcast
+	// the new presence as an awareness frame to the first connection.
+	c2 := dialCollab(t, h, owner, pageID)
+	writeClientMessage(t, c2, realtime.ClientMessage{Type: realtime.MsgTypeJoin, DisplayName: "OwnerTab2"})
+
+	// c2 receives its own joined + presence-list (with c1 already in).
+	j2 := readServerMessage(t, c2)
+	must.Equal(realtime.MsgTypeJoined, j2.Type)
+	pl2 := readServerMessage(t, c2)
+	must.Equal(realtime.MsgTypePresenceList, pl2.Type)
+	is.Len(pl2.Presences, 1)
+	is.Equal(joined.ConnectionID, pl2.Presences[0].ConnectionID)
+
+	// c1 receives an awareness frame about c2 joining.
+	aw := readServerMessage(t, c1)
+	is.Equal(realtime.MsgTypeAwareness, aw.Type)
+	is.Equal(j2.ConnectionID, aw.ConnectionID)
+
+	// c1 sends a doc-update; c2 must receive it.
+	updateBytes := []byte{0x01, 0x02, 0x03, 0x04}
+	writeClientMessage(t, c1, realtime.ClientMessage{
+		Type:   realtime.MsgTypeDocUpdate,
+		Update: base64.StdEncoding.EncodeToString(updateBytes),
+	})
+
+	docMsg := readServerMessage(t, c2)
+	is.Equal(realtime.MsgTypeDocUpdate, docMsg.Type)
+	is.Equal(owner.userID, docMsg.UserID)
+	got, err := base64.StdEncoding.DecodeString(docMsg.Update)
+	must.NoError(err)
+	is.Equal(updateBytes, got)
+	must.NotNil(docMsg.UpdateID)
+	is.Positive(*docMsg.UpdateID)
+
+	// Update is persisted in page_collaboration_updates.
+	var count int
+	row := h.pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM page_collaboration_updates WHERE page_id = $1`, pageID)
+	must.NoError(row.Scan(&count))
+	is.Equal(1, count)
+}
+
+func TestE2E_Collaboration_ReplaysHistoryOnJoin(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+	must := require.New(t)
+
+	owner := signupSession(t, h, "replay@example.com")
+	pageID := makePage(t, h, owner)
+
+	// Seed two updates by joining once and sending them.
+	c1 := dialCollab(t, h, owner, pageID)
+	writeClientMessage(t, c1, realtime.ClientMessage{Type: realtime.MsgTypeJoin})
+	_ = readServerMessage(t, c1) // joined
+	_ = readServerMessage(t, c1) // presence-list
+
+	writeClientMessage(t, c1, realtime.ClientMessage{
+		Type: realtime.MsgTypeDocUpdate, Update: base64.StdEncoding.EncodeToString([]byte{0xAA}),
+	})
+	writeClientMessage(t, c1, realtime.ClientMessage{
+		Type: realtime.MsgTypeDocUpdate, Update: base64.StdEncoding.EncodeToString([]byte{0xBB}),
+	})
+	// Wait until persistence committed (poll DB instead of sleeping blindly).
+	must.Eventually(func() bool {
+		var n int
+		_ = h.pool.QueryRow(context.Background(),
+			`SELECT count(*) FROM page_collaboration_updates WHERE page_id = $1`, pageID).Scan(&n)
+		return n == 2
+	}, 2*time.Second, 25*time.Millisecond)
+
+	// Close c1 and open c2 from a different tab — it must replay the
+	// two persisted updates after the joined envelope.
+	_ = c1.Close(websocket.StatusNormalClosure, "")
+
+	c2 := dialCollab(t, h, owner, pageID)
+	writeClientMessage(t, c2, realtime.ClientMessage{Type: realtime.MsgTypeJoin})
+	joined := readServerMessage(t, c2)
+	must.Equal(realtime.MsgTypeJoined, joined.Type)
+
+	// Next two messages must be the replayed updates, in order.
+	m1 := readServerMessage(t, c2)
+	m2 := readServerMessage(t, c2)
+	is.Equal(realtime.MsgTypeDocUpdate, m1.Type)
+	is.Equal(realtime.MsgTypeDocUpdate, m2.Type)
+	got1, _ := base64.StdEncoding.DecodeString(m1.Update)
+	got2, _ := base64.StdEncoding.DecodeString(m2.Update)
+	is.Equal([]byte{0xAA}, got1)
+	is.Equal([]byte{0xBB}, got2)
+}
+
+func TestE2E_Collaboration_RejectsViewer(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+	must := require.New(t)
+
+	owner := signupSession(t, h, "owner-viewer@example.com")
+	viewer := signupSession(t, h, "viewer-rejected@example.com")
+	// Owner must be verified to invite; viewer must be verified to accept.
+	verifyEmail(t, h, "owner-viewer@example.com")
+	verifyEmail(t, h, "viewer-rejected@example.com")
+
+	// Invite viewer into owner's team as 'viewer'.
+	resp, _ := h.do(t, owner.client, http.MethodPost, "/v1/teams/"+owner.teamID+"/members",
+		map[string]any{"email": "viewer-rejected@example.com", "role": "viewer"}, owner.withCSRF())
+	must.Equal(http.StatusAccepted, resp.StatusCode)
+	// Pull the invite token off the DB so we can accept via the session.
+	var rawHash, inviteID string
+	row := h.pool.QueryRow(context.Background(),
+		`SELECT id::text, token_hash FROM team_invites WHERE team_id = $1 AND email = $2`,
+		owner.teamID, "viewer-rejected@example.com")
+	must.NoError(row.Scan(&inviteID, &rawHash))
+
+	// We don't know the raw token from outside, so insert a known one.
+	known := "raw-viewer-token-value-with-enough-entropy-XYZ"
+	_, err := h.pool.Exec(context.Background(),
+		`UPDATE team_invites SET token_hash = $1 WHERE id = $2`, hashOf(t, known), inviteID)
+	must.NoError(err)
+
+	resp, _ = h.do(t, viewer.client, http.MethodPost, "/v1/invites/accept",
+		map[string]any{"token": known}, viewer.withCSRF())
+	must.Equal(http.StatusOK, resp.StatusCode)
+
+	// Owner creates a page in the shared team.
+	pageID := makePage(t, h, owner)
+
+	// Viewer attempts to upgrade — server must return 403 before upgrading.
+	wsURL := strings.Replace(h.srv.URL, "http://", "ws://", 1) + "/v1/pages/" + pageID + "/collaboration"
+	req, err := http.NewRequest(http.MethodGet, h.srv.URL+"/v1/pages/"+pageID+"/collaboration", nil)
+	must.NoError(err)
+	cookies := viewer.client.Jar.Cookies(req.URL)
+	hdr := http.Header{}
+	for _, c := range cookies {
+		hdr.Add("Cookie", c.Name+"="+c.Value)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, dresp, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: hdr})
+	is.Error(err, "viewer upgrade must fail")
+	must.NotNil(dresp)
+	is.Equal(http.StatusForbidden, dresp.StatusCode)
+}
+
+func TestE2E_PatchPage_DataReturns409WhenCRDTStateExists(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+	must := require.New(t)
+
+	owner := signupSession(t, h, "patch-409@example.com")
+	pageID := makePage(t, h, owner)
+
+	// Make the page have persisted CRDT data via a websocket update so the
+	// HasAnyData branch trips.
+	c1 := dialCollab(t, h, owner, pageID)
+	writeClientMessage(t, c1, realtime.ClientMessage{Type: realtime.MsgTypeJoin})
+	_ = readServerMessage(t, c1) // joined
+	_ = readServerMessage(t, c1) // presence-list
+	writeClientMessage(t, c1, realtime.ClientMessage{
+		Type: realtime.MsgTypeDocUpdate, Update: base64.StdEncoding.EncodeToString([]byte{0x42}),
+	})
+	must.Eventually(func() bool {
+		var n int
+		_ = h.pool.QueryRow(context.Background(),
+			`SELECT count(*) FROM page_collaboration_updates WHERE page_id = $1`, pageID).Scan(&n)
+		return n == 1
+	}, 2*time.Second, 25*time.Millisecond)
+	_ = c1.Close(websocket.StatusNormalClosure, "")
+
+	// Title-only patch is still allowed.
+	resp, body := h.do(t, owner.client, http.MethodPatch, "/v1/pages/"+pageID, map[string]any{
+		"title": "After Collab",
+	}, owner.withCSRF())
+	must.Equal(http.StatusOK, resp.StatusCode, "body: %s", body)
+
+	// pageData patch must return 409 page_has_crdt_state.
+	resp, body = h.do(t, owner.client, http.MethodPatch, "/v1/pages/"+pageID, map[string]any{
+		"pageData":        json.RawMessage(`{"backgroundColor":"#000","paddingX":0,"paddingY":0,"rows":[]}`),
+		"pageDataVersion": 9,
+	}, owner.withCSRF())
+	is.Equal(http.StatusConflict, resp.StatusCode)
+	is.Contains(string(body), "page_has_crdt_state")
+}
