@@ -1,8 +1,10 @@
-import useSWR from 'swr'
+import useSWR, { useSWRConfig } from 'swr'
 
 import { authService } from '../services/auth'
 import { toApiError } from '../services/http'
 import { useSessionStore } from '../state/sessionStore'
+
+export const sessionKey = 'session.me'
 
 export const useSession = () => {
   const setSession = useSessionStore((state) => state.setSession)
@@ -10,7 +12,7 @@ export const useSession = () => {
   const storeUser = useSessionStore((state) => state.user)
   const storeTeams = useSessionStore((state) => state.teams)
 
-  const swr = useSWR('session.me', async () => {
+  const swr = useSWR(sessionKey, async () => {
     const service = authService()
 
     try {
@@ -34,9 +36,11 @@ export const useSession = () => {
 
 export const useLogout = () => {
   const clearSession = useSessionStore((state) => state.clearSession)
+  const { mutate } = useSWRConfig()
 
   return async () => {
     await authService().logout()
     clearSession()
+    await mutate(sessionKey, undefined, { revalidate: false })
   }
 }
