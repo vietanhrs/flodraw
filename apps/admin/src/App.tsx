@@ -5,11 +5,21 @@ import './styles/admin.css'
 
 function App() {
   return (
-    <AppProviders>
-      <ErrorBoundary>
+    <ErrorBoundary
+      fallback={(error, retry) => (
+        <main className="admin-root-error">
+          <h1>Something went wrong</h1>
+          <p>{error?.message ?? 'Refresh the page or try again.'}</p>
+          <button type="button" onClick={retry}>
+            Try again
+          </button>
+        </main>
+      )}
+    >
+      <AppProviders>
         <AdminDashboard />
-      </ErrorBoundary>
-    </AppProviders>
+      </AppProviders>
+    </ErrorBoundary>
   )
 }
 
