@@ -132,7 +132,14 @@ WHERE pages.deleted_at IS NULL
 	}
 	if opts.FolderID != nil {
 		args = append(args, *opts.FolderID)
-		sql += fmt.Sprintf(" AND pages.id IN (SELECT page_id FROM folder_pages WHERE folder_id = $%d)", len(args))
+		// Join folders so a soft-deleted folder doesn't leak its
+		// membership; deleting a folder is supposed to hide its
+		// contents per docs/technical-design.md L341.
+		sql += fmt.Sprintf(` AND pages.id IN (
+			SELECT fp.page_id FROM folder_pages fp
+			JOIN folders f ON f.id = fp.folder_id
+			WHERE fp.folder_id = $%d AND f.deleted_at IS NULL
+		)`, len(args))
 	}
 	if opts.Published != nil {
 		if *opts.Published {
@@ -167,15 +174,21 @@ WHERE pages.deleted_at IS NULL
 	return out, nil
 }
 
-// FolderIDsByPage returns the folder ids each page belongs to. Used to
-// populate PageSummary.folderIds without N+1 queries.
+// FolderIDsByPage returns the folder ids each page belongs to, filtered to
+// active (non-soft-deleted) folders. Used to populate PageSummary.folderIds
+// without N+1 queries. folder_pages rows for soft-deleted folders are
+// intentionally retained — see docs/technical-design.md L341 — so the join
+// is required.
 func (r *PageRepo) FolderIDsByPage(ctx context.Context, q Querier, pageIDs []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
 	out := make(map[uuid.UUID][]uuid.UUID, len(pageIDs))
 	if len(pageIDs) == 0 {
 		return out, nil
 	}
 	rows, err := q.Query(ctx,
-		`SELECT page_id, folder_id FROM folder_pages WHERE page_id = ANY($1)`,
+		`SELECT fp.page_id, fp.folder_id
+		 FROM folder_pages fp
+		 JOIN folders f ON f.id = fp.folder_id
+		 WHERE fp.page_id = ANY($1) AND f.deleted_at IS NULL`,
 		pageIDs)
 	if err != nil {
 		return nil, fmt.Errorf("list folder linkage: %w", err)

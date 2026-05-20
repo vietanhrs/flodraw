@@ -44,8 +44,12 @@ test-race:
 
 # Requires a running Postgres reachable at $(DATABASE_URL) (or FLODRAW_TEST_DSN
 # for tests). `make db-up && make migrate-up` boots a local container.
+#
+# -p 1 serializes packages: repository and server tests both TRUNCATE the
+# shared dev DB, so concurrent packages race and intermittently wipe each
+# other's seed state. Per-test schemas would be cleaner but heavier.
 test-integration:
-	FLODRAW_TEST_DSN="$(DATABASE_URL)" go test -tags=integration -count=1 ./...
+	FLODRAW_TEST_DSN="$(DATABASE_URL)" go test -tags=integration -count=1 -p 1 ./...
 
 lint:
 	golangci-lint run ./...
