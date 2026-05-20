@@ -23,4 +23,3 @@ WHERE slug IN (
 );
 
 COMMIT;
-

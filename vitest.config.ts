@@ -24,6 +24,15 @@ export default defineConfig({
       'react-dom': fileURLToPath(
         new URL('./apps/admin/node_modules/react-dom', import.meta.url),
       ),
+      'react-dom/client': fileURLToPath(
+        new URL('./apps/admin/node_modules/react-dom/client.js', import.meta.url),
+      ),
+      'react-dom/test-utils': fileURLToPath(
+        new URL(
+          './apps/admin/node_modules/react-dom/test-utils.js',
+          import.meta.url,
+        ),
+      ),
       'react/jsx-runtime': fileURLToPath(
         new URL(
           './apps/admin/node_modules/react/jsx-runtime.js',
@@ -43,6 +52,19 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./apps/admin/src/test/setup.ts'],
     globals: true,
+    deps: {
+      optimizer: {
+        web: {
+          include: [
+            'react',
+            'react-dom',
+            'react-dom/client',
+            '@testing-library/react',
+            '@flodesk/grain',
+          ],
+        },
+      },
+    },
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov'],

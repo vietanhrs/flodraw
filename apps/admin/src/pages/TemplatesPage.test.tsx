@@ -107,6 +107,27 @@ describe('TemplatesPage', () => {
     expect(screen.getByText('Preview rendered from PageData')).toBeInTheDocument()
   })
 
+  it('does not crash when PageData rows are not an array', () => {
+    expect(() =>
+      render(
+        <SWRConfig value={{ provider: () => new Map() }}>
+          <AppProviders>
+            <TemplatesPage
+              categories={categories}
+              templates={[
+                {
+                  ...templates[0],
+                  previewHtml: null,
+                  initialPageData: { rows: {} } as never,
+                },
+              ]}
+            />
+          </AppProviders>
+        </SWRConfig>,
+      ),
+    ).not.toThrow()
+  })
+
   it('filters templates by search query', async () => {
     const user = userEvent.setup()
     renderPage()

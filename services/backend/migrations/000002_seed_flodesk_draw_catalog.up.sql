@@ -293,4 +293,3 @@ SET category_id = EXCLUDED.category_id,
     updated_at = now();
 
 COMMIT;
-

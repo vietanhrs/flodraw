@@ -90,6 +90,7 @@ export const PageDataRenderer = ({
   }
 
   if (!pageData) return fallback
+  const rows = Array.isArray(pageData.rows) ? pageData.rows : []
 
   const style = {
     ['--fd-page-bg' as string]: pageData.backgroundColor ?? '#ffffff',
@@ -100,7 +101,7 @@ export const PageDataRenderer = ({
   return (
     <div className="fd-page-renderer" style={style}>
       <div className="fd-page-renderer__inner">
-        {(pageData.rows ?? []).map((rowValue, rowIndex) => {
+        {rows.map((rowValue, rowIndex) => {
           const row = toPageDataRow(rowValue)
           const blocks =
             row.blocks ??
