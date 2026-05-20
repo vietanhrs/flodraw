@@ -2,7 +2,6 @@ import { Button, Stack, Tab, TabGroup, Text } from '@flodesk/grain'
 import { useState } from 'react'
 
 import {
-  AppProviders,
   FlodeskLogo,
   HeaderShell,
   InlineErrorMessage,
@@ -161,7 +160,5 @@ const AdminWorkspace = ({
 }
 
 export const AdminDashboard = () => (
-  <AppProviders>
-    <AdminAuthGate />
-  </AppProviders>
+  <AdminAuthGate />
 )
