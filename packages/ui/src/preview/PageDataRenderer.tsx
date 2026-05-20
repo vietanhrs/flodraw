@@ -75,10 +75,14 @@ const toPageDataRow = (value: unknown): PageDataRow =>
   isRecord(value) ? (value as PageDataRow) : {}
 
 const toBlocks = (value: unknown): PageDataBlock[] =>
-  Array.isArray(value) ? (value as PageDataBlock[]) : []
+  Array.isArray(value)
+    ? value.filter(isRecord).map((block) => block as PageDataBlock)
+    : []
 
 const toColumns = (value: unknown): PageDataColumn[] =>
-  Array.isArray(value) ? (value as PageDataColumn[]) : []
+  Array.isArray(value)
+    ? value.filter(isRecord).map((column) => column as PageDataColumn)
+    : []
 
 export const PageDataRenderer = ({
   pageData,
