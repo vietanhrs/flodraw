@@ -307,3 +307,38 @@ func TestE2E_PatchPage_DataReturns409WhenCRDTStateExists(t *testing.T) {
 	is.Equal(http.StatusConflict, resp.StatusCode)
 	is.Contains(string(body), "page_has_crdt_state")
 }
+
+func TestE2E_PatchPage_DataReturns409WhenRoomActive(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+	must := require.New(t)
+
+	owner := signupSession(t, h, "patch-active-room-409@example.com")
+	pageID := makePage(t, h, owner)
+
+	// A joined socket makes the room active even before any CRDT update has
+	// been persisted. pageData writes must still go through collaboration.
+	c1 := dialCollab(t, h, owner, pageID)
+	writeClientMessage(t, c1, realtime.ClientMessage{Type: realtime.MsgTypeJoin})
+	_ = readServerMessage(t, c1) // joined
+	_ = readServerMessage(t, c1) // presence-list
+
+	var n int
+	row := h.pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM page_collaboration_updates WHERE page_id = $1`, pageID)
+	must.NoError(row.Scan(&n))
+	must.Equal(0, n)
+
+	// Title-only patch remains allowed while a room is active.
+	resp, body := h.do(t, owner.client, http.MethodPatch, "/v1/pages/"+pageID, map[string]any{
+		"title": "Active Room Title",
+	}, owner.withCSRF())
+	must.Equal(http.StatusOK, resp.StatusCode, "body: %s", body)
+
+	resp, body = h.do(t, owner.client, http.MethodPatch, "/v1/pages/"+pageID, map[string]any{
+		"pageData":        json.RawMessage(`{"backgroundColor":"#111","paddingX":0,"paddingY":0,"rows":[]}`),
+		"pageDataVersion": 7,
+	}, owner.withCSRF())
+	is.Equal(http.StatusConflict, resp.StatusCode)
+	is.Contains(string(body), "page_has_crdt_state")
+}
