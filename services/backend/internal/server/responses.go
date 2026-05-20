@@ -59,6 +59,18 @@ func writeServiceError(w http.ResponseWriter, logger *slog.Logger, err error) {
 		writeError(w, http.StatusNotFound, errCodeNotFound, "template not found")
 	case errors.Is(err, service.ErrTemplateSlugInUse):
 		writeError(w, http.StatusConflict, "slug_in_use", "template slug already in use")
+	case errors.Is(err, service.ErrForbidden):
+		writeError(w, http.StatusForbidden, "forbidden", "you do not have permission for this resource")
+	case errors.Is(err, service.ErrPageNotFound):
+		writeError(w, http.StatusNotFound, errCodeNotFound, "page not found")
+	case errors.Is(err, service.ErrFolderNotFound):
+		writeError(w, http.StatusNotFound, errCodeNotFound, "folder not found")
+	case errors.Is(err, service.ErrPageDataVersionDowngrade):
+		writeError(w, http.StatusBadRequest, "page_data_version_downgrade", "pageDataVersion must be >= current version")
+	case errors.Is(err, service.ErrPublishSlugInUse):
+		writeError(w, http.StatusConflict, "slug_in_use", "publish slug is held by another active page")
+	case errors.Is(err, service.ErrCrossTeamFolderLink):
+		writeError(w, http.StatusBadRequest, "invalid_input", "folder and page must belong to the same team")
 	default:
 		logger.Error("unhandled service error", slog.Any("error", err))
 		writeError(w, http.StatusInternalServerError, "internal_error", "an unexpected error occurred")
@@ -194,4 +206,102 @@ func toTemplateBodies(ts []repository.Template) []templateBody {
 		out = append(out, toTemplateBody(t))
 	}
 	return out
+}
+
+// ----- Page / Folder / Public response bodies (OpenAPI) -----
+
+type pageSummaryBody struct {
+	ID            uuid.UUID   `json:"id"`
+	TeamID        uuid.UUID   `json:"teamId"`
+	FolderIDs     []uuid.UUID `json:"folderIds,omitempty"`
+	Title         string      `json:"title"`
+	PublishedSlug *string     `json:"publishedSlug"`
+	PublishedURL  *string     `json:"publishedUrl"`
+	PreviewHTML   *string     `json:"previewHtml"`
+	UpdatedAt     time.Time   `json:"updatedAt"`
+	UpdatedBy     userBody    `json:"updatedBy"`
+}
+
+type pageBody struct {
+	pageSummaryBody
+	PageData        json.RawMessage `json:"pageData"`
+	PageDataVersion int             `json:"pageDataVersion"`
+	CreatedAt       time.Time       `json:"createdAt"`
+	CreatedBy       userBody        `json:"createdBy"`
+}
+
+// toPageSummary projects a hydrated page into the wire summary shape. The
+// publishedUrl helper composes <publicOrigin>/p/<slug>.
+func toPageSummary(m *service.PageWithMeta, publishedURL func(string) string) pageSummaryBody {
+	var url *string
+	if m.Page.PublishedSlug != nil && m.Page.PublishedAt != nil {
+		u := publishedURL(*m.Page.PublishedSlug)
+		url = &u
+	}
+	folders := m.FolderIDs
+	if folders == nil {
+		folders = []uuid.UUID{}
+	}
+	return pageSummaryBody{
+		ID:            m.Page.ID,
+		TeamID:        m.Page.TeamID,
+		FolderIDs:     folders,
+		Title:         m.Page.Title,
+		PublishedSlug: m.Page.PublishedSlug,
+		PublishedURL:  url,
+		PreviewHTML:   m.Page.PreviewHTML,
+		UpdatedAt:     m.Page.UpdatedAt,
+		UpdatedBy:     toUserBody(m.UpdatedBy),
+	}
+}
+
+func toPageSummaries(ms []*service.PageWithMeta, publishedURL func(string) string) []pageSummaryBody {
+	out := make([]pageSummaryBody, 0, len(ms))
+	for _, m := range ms {
+		out = append(out, toPageSummary(m, publishedURL))
+	}
+	return out
+}
+
+func toPage(m *service.PageWithMeta, publishedURL func(string) string) pageBody {
+	return pageBody{
+		pageSummaryBody: toPageSummary(m, publishedURL),
+		PageData:        m.Page.PageData,
+		PageDataVersion: m.Page.PageDataVersion,
+		CreatedAt:       m.Page.CreatedAt,
+		CreatedBy:       toUserBody(m.CreatedBy),
+	}
+}
+
+type folderBody struct {
+	ID        uuid.UUID `json:"id"`
+	TeamID    uuid.UUID `json:"teamId"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+type folderDetailBody struct {
+	folderBody
+	Pages []pageSummaryBody `json:"pages"`
+}
+
+func toFolder(f repository.Folder) folderBody {
+	return folderBody{ID: f.ID, TeamID: f.TeamID, Name: f.Name, CreatedAt: f.CreatedAt, UpdatedAt: f.UpdatedAt}
+}
+
+func toFolders(fs []repository.Folder) []folderBody {
+	out := make([]folderBody, 0, len(fs))
+	for _, f := range fs {
+		out = append(out, toFolder(f))
+	}
+	return out
+}
+
+type publicPageBody struct {
+	Slug            string          `json:"slug"`
+	Title           string          `json:"title"`
+	PageData        json.RawMessage `json:"pageData"`
+	PageDataVersion int             `json:"pageDataVersion"`
+	PreviewHTML     *string         `json:"previewHtml"`
 }
