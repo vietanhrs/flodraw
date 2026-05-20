@@ -86,6 +86,20 @@ ORDER BY t.created_at`
 	return out, nil
 }
 
+// GetMembership returns the user's role in the team, or ErrNotFound if the
+// user is not a member.
+func (r *TeamRepo) GetMembership(ctx context.Context, q Querier, teamID, userID uuid.UUID) (string, error) {
+	var role string
+	row := q.QueryRow(ctx, `SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2`, teamID, userID)
+	if err := row.Scan(&role); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", ErrNotFound
+		}
+		return "", fmt.Errorf("query team membership: %w", err)
+	}
+	return role, nil
+}
+
 // IsAdmin reports whether the user has an admins row.
 func (r *TeamRepo) IsAdmin(ctx context.Context, q Querier, userID uuid.UUID) (bool, error) {
 	var exists bool

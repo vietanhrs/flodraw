@@ -95,6 +95,14 @@ func registerAuthGraph(injector do.Injector) {
 	})
 	do.Provide(injector, func(_ do.Injector) (*repository.CategoryRepo, error) { return repository.NewCategoryRepo(), nil })
 	do.Provide(injector, func(_ do.Injector) (*repository.TemplateRepo, error) { return repository.NewTemplateRepo(), nil })
+	do.Provide(injector, func(_ do.Injector) (*repository.PageRepo, error) { return repository.NewPageRepo(), nil })
+	do.Provide(injector, func(_ do.Injector) (*repository.FolderRepo, error) { return repository.NewFolderRepo(), nil })
+	do.Provide(injector, func(_ do.Injector) (*repository.PageVersionRepo, error) {
+		return repository.NewPageVersionRepo(), nil
+	})
+	do.Provide(injector, func(_ do.Injector) (*repository.PagePublishEventRepo, error) {
+		return repository.NewPagePublishEventRepo(), nil
+	})
 
 	do.Provide(injector, func(_ do.Injector) (service.HTMLSanitizer, error) {
 		return service.NewPreviewHTMLSanitizer(), nil
@@ -141,6 +149,29 @@ func registerAuthGraph(injector do.Injector) {
 			do.MustInvoke[*repository.TeamRepo](i),
 		), nil
 	})
+	do.Provide(injector, func(i do.Injector) (*service.PageService, error) {
+		return service.NewPageService(
+			do.MustInvoke[*config.Config](i),
+			do.MustInvoke[*slog.Logger](i),
+			do.MustInvoke[*pgxpool.Pool](i),
+			do.MustInvoke[*repository.PageRepo](i),
+			do.MustInvoke[*repository.FolderRepo](i),
+			do.MustInvoke[*repository.PageVersionRepo](i),
+			do.MustInvoke[*repository.PagePublishEventRepo](i),
+			do.MustInvoke[*repository.TemplateRepo](i),
+			do.MustInvoke[*repository.UserRepo](i),
+			do.MustInvoke[*repository.TeamRepo](i),
+		), nil
+	})
+	do.Provide(injector, func(i do.Injector) (*service.FolderService, error) {
+		return service.NewFolderService(
+			do.MustInvoke[*pgxpool.Pool](i),
+			do.MustInvoke[*repository.FolderRepo](i),
+			do.MustInvoke[*repository.PageRepo](i),
+			do.MustInvoke[*repository.UserRepo](i),
+			do.MustInvoke[*repository.TeamRepo](i),
+		), nil
+	})
 }
 
 func registerHTTP(injector do.Injector) {
@@ -153,6 +184,8 @@ func registerHTTP(injector do.Injector) {
 			do.MustInvoke[*service.UserService](i),
 			do.MustInvoke[*service.CategoryService](i),
 			do.MustInvoke[*service.TemplateService](i),
+			do.MustInvoke[*service.PageService](i),
+			do.MustInvoke[*service.FolderService](i),
 		), nil
 	})
 	do.Provide(injector, func(i do.Injector) (*serve.Server, error) {

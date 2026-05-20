@@ -94,6 +94,7 @@ func newHarness(t *testing.T) *harness {
 		SaltLen:     16,
 		KeyLen:      32,
 	}
+	cfg.HTTP.PublicOrigin = "http://localhost:5173"
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	csrf := auth.NewCSRF(cfg.Auth.CSRFSecret)
@@ -104,14 +105,20 @@ func newHarness(t *testing.T) *harness {
 
 	categories := repository.NewCategoryRepo()
 	templates := repository.NewTemplateRepo()
+	pages := repository.NewPageRepo()
+	folders := repository.NewFolderRepo()
+	pageVersions := repository.NewPageVersionRepo()
+	publishEvents := repository.NewPagePublishEventRepo()
 
 	authSvc := service.NewAuthService(cfg, logger, pool, users, teams, sessions, verifs, csrf)
 	verifSvc := service.NewEmailVerificationService(cfg, logger, pool, users, verifs)
 	userSvc := service.NewUserService(pool, users, teams)
 	categorySvc := service.NewCategoryService(pool, categories)
 	templateSvc := service.NewTemplateService(pool, templates, service.NewPreviewHTMLSanitizer())
+	pageSvc := service.NewPageService(cfg, logger, pool, pages, folders, pageVersions, publishEvents, templates, users, teams)
+	folderSvc := service.NewFolderService(pool, folders, pages, users, teams)
 
-	srv := server.New(cfg, logger, authSvc, verifSvc, userSvc, categorySvc, templateSvc)
+	srv := server.New(cfg, logger, authSvc, verifSvc, userSvc, categorySvc, templateSvc, pageSvc, folderSvc)
 	mux := chi.NewRouter()
 	srv.Mount(mux)
 

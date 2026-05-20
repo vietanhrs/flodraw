@@ -26,6 +26,8 @@ type Server struct {
 	userService              *service.UserService
 	categoryService          *service.CategoryService
 	templateService          *service.TemplateService
+	pageService              *service.PageService
+	folderService            *service.FolderService
 }
 
 // New constructs a Server with the services it needs.
@@ -37,6 +39,8 @@ func New(
 	users *service.UserService,
 	categories *service.CategoryService,
 	templates *service.TemplateService,
+	pages *service.PageService,
+	folders *service.FolderService,
 ) *Server {
 	return &Server{
 		cfg:                      cfg,
@@ -46,6 +50,8 @@ func New(
 		userService:              users,
 		categoryService:          categories,
 		templateService:          templates,
+		pageService:              pages,
+		folderService:            folders,
 	}
 }
 
@@ -64,7 +70,9 @@ func (s *Server) Mount(r chi.Router) {
 
 		// Public-by-token routes (no session, payload carries authz).
 		r.Route("/invites", s.routeInvites)
-		r.Route("/public", s.routePublic)
+
+		// Public read route — anyone can fetch a published page.
+		r.Get("/public/pages/{slug}", s.handlePublicPage)
 
 		// Authenticated routes.
 		r.Group(func(r chi.Router) {
@@ -76,13 +84,33 @@ func (s *Server) Mount(r chi.Router) {
 			r.Get("/categories", s.handleListCategories)
 			r.Get("/templates", s.handleListTemplates)
 			r.Get("/templates/{templateID}", s.handleGetTemplate)
+			r.Get("/pages", s.handleListPages)
+			r.Get("/pages/{pageID}", s.handleGetPage)
+			r.Get("/folders", s.handleListFolders)
+			r.Get("/folders/{folderID}", s.handleGetFolder)
 
 			// Mutating session-authed routes — also require CSRF.
 			r.Group(func(r chi.Router) {
 				r.Use(s.requireCSRF)
 				r.Post("/auth/logout", s.handleLogout)
 				r.Post("/auth/email/verification", s.handleSendEmailVerification)
+
+				r.Post("/pages", s.handleCreatePage)
+				r.Patch("/pages/{pageID}", s.handleUpdatePage)
+				r.Delete("/pages/{pageID}", s.handleDeletePage)
+				r.Post("/pages/{pageID}/duplicate", s.handleDuplicatePage)
+				r.Post("/pages/{pageID}/publish", s.handlePublishPage)
+				r.Delete("/pages/{pageID}/publish", s.handleUnpublishPage)
+				r.Put("/pages/{pageID}/folders/{folderID}", s.handleAddPageToFolder)
+				r.Delete("/pages/{pageID}/folders/{folderID}", s.handleRemovePageFromFolder)
+
+				r.Post("/folders", s.handleCreateFolder)
+				r.Patch("/folders/{folderID}", s.handleRenameFolder)
+				r.Delete("/folders/{folderID}", s.handleDeleteFolder)
 			})
+
+			// Realtime collaboration upgrade endpoint (step 11).
+			r.Get("/pages/{pageID}/collaboration", s.handleCollaboration)
 
 			// Admin subtree — admins-only, mutators also require CSRF.
 			r.Route("/admin", func(r chi.Router) {
@@ -102,36 +130,12 @@ func (s *Server) Mount(r chi.Router) {
 			})
 
 			// Stub routes for endpoints landing in later action plan steps.
-			r.Route("/pages", s.routePages)
-			r.Route("/folders", s.routeFolders)
 			r.Route("/teams", s.routeTeams)
 		})
 	})
 }
 
 // ----- Stub route groups (later action plan steps) -----
-
-func (s *Server) routePages(r chi.Router) {
-	r.Get("/", notImplemented)
-	r.Post("/", notImplemented)
-	r.Get("/{pageID}", notImplemented)
-	r.Patch("/{pageID}", notImplemented)
-	r.Delete("/{pageID}", notImplemented)
-	r.Post("/{pageID}/duplicate", notImplemented)
-	r.Post("/{pageID}/publish", notImplemented)
-	r.Delete("/{pageID}/publish", notImplemented)
-	r.Put("/{pageID}/folders/{folderID}", notImplemented)
-	r.Delete("/{pageID}/folders/{folderID}", notImplemented)
-	r.Get("/{pageID}/collaboration", s.handleCollaboration)
-}
-
-func (s *Server) routeFolders(r chi.Router) {
-	r.Get("/", notImplemented)
-	r.Post("/", notImplemented)
-	r.Get("/{folderID}", notImplemented)
-	r.Patch("/{folderID}", notImplemented)
-	r.Delete("/{folderID}", notImplemented)
-}
 
 func (s *Server) routeTeams(r chi.Router) {
 	r.Get("/{teamID}/members", notImplemented)
@@ -147,10 +151,6 @@ func (s *Server) routeTeams(r chi.Router) {
 func (s *Server) routeInvites(r chi.Router) {
 	r.Post("/accept", notImplemented)
 	r.Post("/decline", notImplemented)
-}
-
-func (s *Server) routePublic(r chi.Router) {
-	r.Get("/pages/{slug}", notImplemented)
 }
 
 func (s *Server) handleCollaboration(w http.ResponseWriter, _ *http.Request) {
