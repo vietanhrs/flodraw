@@ -135,6 +135,55 @@ func TestHandleDisconnectBroadcastsNullAwarenessToPeers(t *testing.T) {
 	assert.Empty(t, room.presences(peer.id))
 }
 
+func TestHandleAwarenessStoresAndBroadcastsPayload(t *testing.T) {
+	t.Parallel()
+
+	room := newRoom(uuid.New(), nil)
+	sender := testConn("Sender", "owner")
+	peer := testConn("Peer", "editor")
+	require.True(t, room.add(sender))
+	require.True(t, room.add(peer))
+	require.True(t, room.markJoined(sender.id))
+	require.True(t, room.markJoined(peer.id))
+
+	payload := json.RawMessage(`{"cursor":{"x":12,"y":34},"selection":["block-1"]}`)
+	hub := &Hub{}
+	hub.handleAwareness(room, sender, ClientMessage{
+		Type:      MsgTypeAwareness,
+		Awareness: payload,
+	})
+
+	msg := readQueuedMessage(t, peer)
+	require.Equal(t, MsgTypeAwareness, msg.Type)
+	assert.Equal(t, sender.id, msg.ConnectionID)
+	assert.Equal(t, payload, msg.Awareness)
+
+	presences := room.presences(peer.id)
+	require.Len(t, presences, 1)
+	assert.Equal(t, sender.id, presences[0].ConnectionID)
+	assert.Equal(t, payload, presences[0].Awareness)
+}
+
+func TestHandleDocUpdateRejectsInvalidBase64(t *testing.T) {
+	t.Parallel()
+
+	room := newRoom(uuid.New(), nil)
+	conn := testConn("Sender", "owner")
+	require.True(t, room.add(conn))
+	require.True(t, room.markJoined(conn.id))
+
+	hub := &Hub{}
+	require.NoError(t, hub.handleDocUpdate(context.Background(), room, conn, uuid.New(), ClientMessage{
+		Type:   MsgTypeDocUpdate,
+		Update: "not base64!",
+	}))
+
+	msg := readQueuedMessage(t, conn)
+	require.Equal(t, MsgTypeError, msg.Type)
+	assert.Equal(t, ErrCodeInvalidMessage, msg.Code)
+	assert.Contains(t, msg.Message, "base64")
+}
+
 func testConn(displayName, role string) *Conn {
 	return newConn(nil, repository.User{
 		ID:          uuid.New(),
