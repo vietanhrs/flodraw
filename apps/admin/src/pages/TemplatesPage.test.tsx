@@ -128,6 +128,33 @@ describe('TemplatesPage', () => {
     ).not.toThrow()
   })
 
+  it('does not crash when PageData blocks or columns are not arrays', () => {
+    for (const initialPageData of [
+      { rows: [{ blocks: {} }] },
+      { rows: [{ columns: {} }] },
+    ]) {
+      const { unmount } = render(
+        <SWRConfig value={{ provider: () => new Map() }}>
+          <AppProviders>
+            <TemplatesPage
+              categories={categories}
+              templates={[
+                {
+                  ...templates[0],
+                  previewHtml: null,
+                  initialPageData: initialPageData as never,
+                },
+              ]}
+            />
+          </AppProviders>
+        </SWRConfig>,
+      )
+
+      expect(screen.getByText('Weekly note')).toBeInTheDocument()
+      unmount()
+    }
+  })
+
   it('filters templates by search query', async () => {
     const user = userEvent.setup()
     renderPage()

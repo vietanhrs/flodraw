@@ -74,6 +74,12 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const toPageDataRow = (value: unknown): PageDataRow =>
   isRecord(value) ? (value as PageDataRow) : {}
 
+const toBlocks = (value: unknown): PageDataBlock[] =>
+  Array.isArray(value) ? (value as PageDataBlock[]) : []
+
+const toColumns = (value: unknown): PageDataColumn[] =>
+  Array.isArray(value) ? (value as PageDataColumn[]) : []
+
 export const PageDataRenderer = ({
   pageData,
   previewHtml,
@@ -103,10 +109,11 @@ export const PageDataRenderer = ({
       <div className="fd-page-renderer__inner">
         {rows.map((rowValue, rowIndex) => {
           const row = toPageDataRow(rowValue)
-          const blocks =
-            row.blocks ??
-            row.columns?.flatMap((column) => column.blocks ?? []) ??
-            []
+          const rowBlocks = toBlocks(row.blocks)
+          const columnBlocks = toColumns(row.columns).flatMap((column) =>
+            toBlocks(column.blocks),
+          )
+          const blocks = rowBlocks.length ? rowBlocks : columnBlocks
 
           return (
             <section

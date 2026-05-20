@@ -2,50 +2,46 @@ import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { fileURLToPath, URL } from 'node:url'
 
+const reactPath = fileURLToPath(
+  new URL('./node_modules/.bun/react@19.2.6/node_modules/react', import.meta.url),
+)
+const reactDomPath = fileURLToPath(
+  new URL(
+    './node_modules/.bun/react-dom@19.2.6+d86b59289c1a13ae/node_modules/react-dom',
+    import.meta.url,
+  ),
+)
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
-    alias: {
-      '@flodesk/grain': fileURLToPath(
-        new URL(
-          './apps/admin/node_modules/@flodesk/grain/es/index.js',
-          import.meta.url,
+    alias: [
+      {
+        find: '@flodesk/grain',
+        replacement: fileURLToPath(
+          new URL(
+            './apps/admin/node_modules/@flodesk/grain/es/index.js',
+            import.meta.url,
+          ),
         ),
-      ),
-      '@flodraw/ui': fileURLToPath(
-        new URL('./packages/ui/src/index.ts', import.meta.url),
-      ),
-      '@flodraw/contracts': fileURLToPath(
-        new URL('./packages/contracts/src/index.ts', import.meta.url),
-      ),
-      react: fileURLToPath(
-        new URL('./apps/admin/node_modules/react', import.meta.url),
-      ),
-      'react-dom': fileURLToPath(
-        new URL('./apps/admin/node_modules/react-dom', import.meta.url),
-      ),
-      'react-dom/client': fileURLToPath(
-        new URL('./apps/admin/node_modules/react-dom/client.js', import.meta.url),
-      ),
-      'react-dom/test-utils': fileURLToPath(
-        new URL(
-          './apps/admin/node_modules/react-dom/test-utils.js',
-          import.meta.url,
+      },
+      {
+        find: '@flodraw/ui',
+        replacement: fileURLToPath(
+          new URL('./packages/ui/src/index.ts', import.meta.url),
         ),
-      ),
-      'react/jsx-runtime': fileURLToPath(
-        new URL(
-          './apps/admin/node_modules/react/jsx-runtime.js',
-          import.meta.url,
+      },
+      {
+        find: '@flodraw/contracts',
+        replacement: fileURLToPath(
+          new URL('./packages/contracts/src/index.ts', import.meta.url),
         ),
-      ),
-      'react/jsx-dev-runtime': fileURLToPath(
-        new URL(
-          './apps/admin/node_modules/react/jsx-dev-runtime.js',
-          import.meta.url,
-        ),
-      ),
-    },
+      },
+      { find: /^react$/, replacement: reactPath },
+      { find: /^react\/(.*)$/, replacement: `${reactPath}/$1.js` },
+      { find: /^react-dom$/, replacement: reactDomPath },
+      { find: /^react-dom\/(.*)$/, replacement: `${reactDomPath}/$1.js` },
+    ],
     dedupe: ['react', 'react-dom'],
   },
   test: {
