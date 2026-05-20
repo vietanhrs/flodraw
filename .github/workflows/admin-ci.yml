@@ -41,6 +41,9 @@ jobs:
       - name: Lint
         run: bun run lint
 
+      - name: Test coverage
+        run: bun run test:coverage
+
       - name: Build
         run: bun run build
 

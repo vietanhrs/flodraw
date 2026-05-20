@@ -1,0 +1,84 @@
+import { defineConfig } from 'vitest/config'
+import react from '@vitejs/plugin-react'
+import { fileURLToPath, URL } from 'node:url'
+
+const reactPath = fileURLToPath(
+  new URL('./node_modules/.bun/react@19.2.6/node_modules/react', import.meta.url),
+)
+const reactDomPath = fileURLToPath(
+  new URL(
+    './node_modules/.bun/react-dom@19.2.6+d86b59289c1a13ae/node_modules/react-dom',
+    import.meta.url,
+  ),
+)
+
+export default defineConfig({
+  plugins: [react()],
+  resolve: {
+    alias: [
+      {
+        find: '@flodesk/grain',
+        replacement: fileURLToPath(
+          new URL(
+            './apps/admin/node_modules/@flodesk/grain/es/index.js',
+            import.meta.url,
+          ),
+        ),
+      },
+      {
+        find: '@flodraw/ui',
+        replacement: fileURLToPath(
+          new URL('./packages/ui/src/index.ts', import.meta.url),
+        ),
+      },
+      {
+        find: '@flodraw/contracts',
+        replacement: fileURLToPath(
+          new URL('./packages/contracts/src/index.ts', import.meta.url),
+        ),
+      },
+      { find: /^react$/, replacement: reactPath },
+      { find: /^react\/(.*)$/, replacement: `${reactPath}/$1.js` },
+      { find: /^react-dom$/, replacement: reactDomPath },
+      { find: /^react-dom\/(.*)$/, replacement: `${reactDomPath}/$1.js` },
+    ],
+    dedupe: ['react', 'react-dom'],
+  },
+  test: {
+    environment: 'jsdom',
+    setupFiles: ['./apps/admin/src/test/setup.ts'],
+    globals: true,
+    deps: {
+      optimizer: {
+        web: {
+          include: [
+            'react',
+            'react-dom',
+            'react-dom/client',
+            '@testing-library/react',
+            '@flodesk/grain',
+          ],
+        },
+      },
+    },
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'lcov'],
+      include: [
+        'apps/admin/src/components/**/*.{ts,tsx}',
+        'apps/admin/src/pages/CategoriesPage.tsx',
+        'apps/admin/src/pages/TemplatesPage.tsx',
+      ],
+      exclude: [
+        '**/*.test.{ts,tsx}',
+        'apps/admin/src/test/**',
+      ],
+      thresholds: {
+        lines: 80,
+        functions: 75,
+        branches: 70,
+        statements: 80,
+      },
+    },
+  },
+})

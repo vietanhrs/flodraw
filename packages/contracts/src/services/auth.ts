@@ -21,16 +21,18 @@ export const authService = (client: AxiosInstance = apiClient) => {
     return csrf()
   }
 
+  const me = async () => {
+    const { data } = await client.get<AuthResponse>('/me')
+    return data
+  }
+
   return {
-    async me() {
-      const { data } = await client.get<AuthResponse>('/me')
-      return data
-    },
+    me,
     csrf,
     ensureCsrf,
     async login(payload: LoginPayload) {
-      const { data } = await client.post<AuthResponse>('/auth/login', payload)
-      return data
+      await client.post<AuthResponse>('/auth/login', payload)
+      return me()
     },
     async signup(payload: SignupPayload) {
       const { data } = await client.post<AuthResponse>('/auth/signup', payload)

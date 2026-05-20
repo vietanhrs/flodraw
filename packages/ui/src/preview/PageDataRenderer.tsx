@@ -4,7 +4,7 @@ export interface PageData {
   backgroundColor?: string
   paddingX?: number
   paddingY?: number
-  rows?: PageDataRow[]
+  rows?: unknown[]
 }
 
 export interface PageDataRow {
@@ -51,22 +51,42 @@ const SandboxedHtmlFrame = ({
 )
 
 const blockContent = (block: PageDataBlock) => {
-  if (block.html) {
+  const html = typeof block.html === 'string' ? block.html : ''
+  const text = typeof block.text === 'string' ? block.text : ''
+  const type = typeof block.type === 'string' ? block.type : ''
+
+  if (html) {
     return (
       <SandboxedHtmlFrame
-        title={block.type ? `${block.type} block preview` : 'HTML block preview'}
-        html={block.html}
+        title={type ? `${type} block preview` : 'HTML block preview'}
+        html={html}
         className="fd-page-renderer__block-frame"
       />
     )
   }
 
-  if (block.text) {
-    return <p>{block.text}</p>
+  if (text) {
+    return <p>{text}</p>
   }
 
-  return <span>{block.type ?? 'Empty block'}</span>
+  return <span>{type || 'Empty block'}</span>
 }
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null
+
+const toPageDataRow = (value: unknown): PageDataRow =>
+  isRecord(value) ? (value as PageDataRow) : {}
+
+const toBlocks = (value: unknown): PageDataBlock[] =>
+  Array.isArray(value)
+    ? value.filter(isRecord).map((block) => block as PageDataBlock)
+    : []
+
+const toColumns = (value: unknown): PageDataColumn[] =>
+  Array.isArray(value)
+    ? value.filter(isRecord).map((column) => column as PageDataColumn)
+    : []
 
 export const PageDataRenderer = ({
   pageData,
@@ -84,6 +104,7 @@ export const PageDataRenderer = ({
   }
 
   if (!pageData) return fallback
+  const rows = Array.isArray(pageData.rows) ? pageData.rows : []
 
   const style = {
     ['--fd-page-bg' as string]: pageData.backgroundColor ?? '#ffffff',
@@ -94,11 +115,13 @@ export const PageDataRenderer = ({
   return (
     <div className="fd-page-renderer" style={style}>
       <div className="fd-page-renderer__inner">
-        {(pageData.rows ?? []).map((row, rowIndex) => {
-          const blocks =
-            row.blocks ??
-            row.columns?.flatMap((column) => column.blocks ?? []) ??
-            []
+        {rows.map((rowValue, rowIndex) => {
+          const row = toPageDataRow(rowValue)
+          const rowBlocks = toBlocks(row.blocks)
+          const columnBlocks = toColumns(row.columns).flatMap((column) =>
+            toBlocks(column.blocks),
+          )
+          const blocks = rowBlocks.length ? rowBlocks : columnBlocks
 
           return (
             <section
