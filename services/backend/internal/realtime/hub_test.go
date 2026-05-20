@@ -1,0 +1,158 @@
+package realtime
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/vietanhrs/flodraw/services/backend/internal/repository"
+)
+
+type blockingCollaborationRepo struct {
+	listEntered  chan struct{}
+	releaseList  chan struct{}
+	appendCalled chan struct{}
+	appendOnce   sync.Once
+}
+
+func newBlockingCollaborationRepo() *blockingCollaborationRepo {
+	return &blockingCollaborationRepo{
+		listEntered:  make(chan struct{}),
+		releaseList:  make(chan struct{}),
+		appendCalled: make(chan struct{}),
+	}
+}
+
+func (r *blockingCollaborationRepo) GetState(context.Context, repository.Querier, uuid.UUID) (repository.CollaborationState, error) {
+	return repository.CollaborationState{}, repository.ErrNotFound
+}
+
+func (r *blockingCollaborationRepo) ListUpdatesAfter(context.Context, repository.Querier, uuid.UUID, int64) ([]repository.CollaborationUpdate, error) {
+	close(r.listEntered)
+	<-r.releaseList
+	return nil, nil
+}
+
+func (r *blockingCollaborationRepo) AppendUpdate(_ context.Context, _ repository.Querier, pageID, userID uuid.UUID, provider string, data []byte) (repository.CollaborationUpdate, error) {
+	r.appendOnce.Do(func() { close(r.appendCalled) })
+	return repository.CollaborationUpdate{
+		ID:         1,
+		PageID:     pageID,
+		UserID:     userID,
+		Provider:   provider,
+		UpdateData: data,
+	}, nil
+}
+
+func TestHandleJoinSerializesReplayBeforeLiveUpdates(t *testing.T) {
+	t.Parallel()
+
+	pageID := uuid.New()
+	repo := newBlockingCollaborationRepo()
+	hub := &Hub{
+		repo:   repo,
+		logger: discardLogger(),
+	}
+	room := newRoom(pageID, nil)
+	editor := testConn("Editor", "owner")
+	joiner := testConn("Joiner", "editor")
+	require.True(t, room.add(editor))
+	require.True(t, room.add(joiner))
+	require.True(t, room.markJoined(editor.id))
+
+	joinDone := make(chan error, 1)
+	go func() {
+		joinDone <- hub.handleJoin(context.Background(), room, joiner, pageID, ClientMessage{
+			Type:        MsgTypeJoin,
+			DisplayName: "Joiner",
+		})
+	}()
+
+	select {
+	case <-repo.listEntered:
+	case <-time.After(time.Second):
+		t.Fatal("join did not start history replay")
+	}
+
+	updateDone := make(chan error, 1)
+	updatePayload := base64.StdEncoding.EncodeToString([]byte{0xCA, 0xFE})
+	go func() {
+		updateDone <- hub.handleDocUpdate(context.Background(), room, editor, pageID, ClientMessage{
+			Type:   MsgTypeDocUpdate,
+			Update: updatePayload,
+		})
+	}()
+
+	select {
+	case <-repo.appendCalled:
+		t.Fatal("doc update appended while join replay was still in progress")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	close(repo.releaseList)
+	require.NoError(t, <-joinDone)
+	require.NoError(t, <-updateDone)
+
+	joined := readQueuedMessage(t, joiner)
+	require.Equal(t, MsgTypeJoined, joined.Type)
+	presence := readQueuedMessage(t, joiner)
+	require.Equal(t, MsgTypePresenceList, presence.Type)
+	require.Len(t, presence.Presences, 1)
+	assert.Equal(t, editor.id, presence.Presences[0].ConnectionID)
+	docUpdate := readQueuedMessage(t, joiner)
+	require.Equal(t, MsgTypeDocUpdate, docUpdate.Type)
+	assert.Equal(t, updatePayload, docUpdate.Update)
+}
+
+func TestHandleDisconnectBroadcastsNullAwarenessToPeers(t *testing.T) {
+	t.Parallel()
+
+	room := newRoom(uuid.New(), nil)
+	peer := testConn("Peer", "owner")
+	leaver := testConn("Leaver", "editor")
+	require.True(t, room.add(peer))
+	require.True(t, room.add(leaver))
+	require.True(t, room.markJoined(peer.id))
+	require.True(t, room.markJoined(leaver.id))
+
+	hub := &Hub{}
+	hub.handleDisconnect(room, leaver)
+
+	msg := readQueuedMessage(t, peer)
+	require.Equal(t, MsgTypeAwareness, msg.Type)
+	assert.Equal(t, leaver.id, msg.ConnectionID)
+	assert.Equal(t, leaver.user.ID.String(), msg.UserID)
+	assert.Equal(t, json.RawMessage("null"), msg.Awareness)
+	assert.Empty(t, room.presences(peer.id))
+}
+
+func testConn(displayName, role string) *Conn {
+	return newConn(nil, repository.User{
+		ID:          uuid.New(),
+		DisplayName: displayName,
+	}, role, discardLogger())
+}
+
+func discardLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+func readQueuedMessage(t *testing.T, conn *Conn) ServerMessage {
+	t.Helper()
+	select {
+	case msg := <-conn.sendCh:
+		return msg
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for queued server message")
+		return ServerMessage{}
+	}
+}

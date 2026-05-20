@@ -69,6 +69,8 @@ func writeServiceError(w http.ResponseWriter, logger *slog.Logger, err error) {
 		writeError(w, http.StatusBadRequest, "page_data_version_downgrade", "pageDataVersion must be >= current version")
 	case errors.Is(err, service.ErrPublishSlugInUse):
 		writeError(w, http.StatusConflict, "slug_in_use", "publish slug is held by another active page")
+	case errors.Is(err, service.ErrPageHasCRDTState):
+		writeError(w, http.StatusConflict, "page_has_crdt_state", "page is in realtime collaboration; write through the collaboration websocket")
 	case errors.Is(err, service.ErrCrossTeamFolderLink):
 		writeError(w, http.StatusBadRequest, "invalid_input", "folder and page must belong to the same team")
 	case errors.Is(err, service.ErrTeamNotFound):

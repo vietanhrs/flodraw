@@ -10,10 +10,12 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/vietanhrs/flodraw/services/backend/internal/config"
+	"github.com/vietanhrs/flodraw/services/backend/internal/realtime"
 	"github.com/vietanhrs/flodraw/services/backend/internal/service"
 )
 
@@ -29,6 +31,7 @@ type Server struct {
 	pageService              *service.PageService
 	folderService            *service.FolderService
 	teamService              *service.TeamService
+	realtimeHub              *realtime.Hub
 }
 
 // New constructs a Server with the services it needs.
@@ -43,6 +46,7 @@ func New(
 	pages *service.PageService,
 	folders *service.FolderService,
 	teams *service.TeamService,
+	hub *realtime.Hub,
 ) *Server {
 	return &Server{
 		cfg:                      cfg,
@@ -55,6 +59,7 @@ func New(
 		pageService:              pages,
 		folderService:            folders,
 		teamService:              teams,
+		realtimeHub:              hub,
 	}
 }
 
@@ -152,11 +157,53 @@ func (s *Server) Mount(r chi.Router) {
 	})
 }
 
-func (s *Server) handleCollaboration(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusNotImplemented, map[string]string{
-		"error": "not_implemented",
-		"hint":  "realtime collaboration ships in action plan step 11",
-	})
+// handleCollaboration upgrades the request to a websocket after enforcing:
+//   - authenticated session (session middleware ran upstream)
+//   - the user is a member of the page's team (viewers are rejected because
+//     docs/technical-design.md says they cannot collaborate)
+//   - the page exists and is not soft-deleted
+//
+// The websocket library performs the Origin check against the configured
+// public origins; that is the cross-site protection for the upgrade. CSRF
+// is not applied because the WebSocket handshake is a GET and the Origin
+// check provides the equivalent guarantee.
+func (s *Server) handleCollaboration(w http.ResponseWriter, r *http.Request) {
+	pageID, ok := parseUUIDParam(w, r, "pageID")
+	if !ok {
+		return
+	}
+	user, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+		return
+	}
+	access, err := s.pageService.ResolvePageAccess(r.Context(), pageID, user.ID)
+	if err != nil {
+		writeServiceError(w, s.logger, err)
+		return
+	}
+	// Viewers cannot collaborate per docs/technical-design.md "Team
+	// members with viewer role can read/preview pages but cannot edit or
+	// collaborate." Surface as 403 before upgrading the connection.
+	if access.Role != "owner" && access.Role != "editor" {
+		writeError(w, http.StatusForbidden, "forbidden", "viewers cannot collaborate")
+		return
+	}
+	allowedOrigins := splitOrigins(s.cfg.HTTP.PublicOrigin)
+	s.realtimeHub.Upgrade(w, r, pageID, user, access.Role, allowedOrigins)
+}
+
+// splitOrigins parses a comma-separated origin list as configured for the
+// public app. Trimmed; empty entries are dropped.
+func splitOrigins(raw string) []string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if t := strings.TrimSpace(p); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func notImplemented(w http.ResponseWriter, _ *http.Request) {

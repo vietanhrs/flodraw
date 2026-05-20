@@ -15,6 +15,7 @@ import (
 	"github.com/vietanhrs/flodraw/services/backend/internal/config"
 	"github.com/vietanhrs/flodraw/services/backend/internal/database"
 	"github.com/vietanhrs/flodraw/services/backend/internal/observability"
+	"github.com/vietanhrs/flodraw/services/backend/internal/realtime"
 	"github.com/vietanhrs/flodraw/services/backend/internal/repository"
 	"github.com/vietanhrs/flodraw/services/backend/internal/serve"
 	"github.com/vietanhrs/flodraw/services/backend/internal/server"
@@ -103,6 +104,9 @@ func registerAuthGraph(injector do.Injector) {
 	do.Provide(injector, func(_ do.Injector) (*repository.PagePublishEventRepo, error) {
 		return repository.NewPagePublishEventRepo(), nil
 	})
+	do.Provide(injector, func(_ do.Injector) (*repository.PageCollaborationRepo, error) {
+		return repository.NewPageCollaborationRepo(), nil
+	})
 
 	do.Provide(injector, func(_ do.Injector) (service.HTMLSanitizer, error) {
 		return service.NewPreviewHTMLSanitizer(), nil
@@ -161,6 +165,7 @@ func registerAuthGraph(injector do.Injector) {
 			do.MustInvoke[*repository.TemplateRepo](i),
 			do.MustInvoke[*repository.UserRepo](i),
 			do.MustInvoke[*repository.TeamRepo](i),
+			do.MustInvoke[*repository.PageCollaborationRepo](i),
 		), nil
 	})
 	do.Provide(injector, func(i do.Injector) (*service.FolderService, error) {
@@ -190,6 +195,17 @@ func registerAuthGraph(injector do.Injector) {
 }
 
 func registerHTTP(injector do.Injector) {
+	do.Provide(injector, func(i do.Injector) (*realtime.Hub, error) {
+		hub := realtime.NewHub(
+			do.MustInvoke[*pgxpool.Pool](i),
+			do.MustInvoke[*repository.PageCollaborationRepo](i),
+			do.MustInvoke[*slog.Logger](i),
+		)
+		// Page PATCH gates on whether a room is active for the page;
+		// wire the hub into PageService so the 409 fires immediately.
+		do.MustInvoke[*service.PageService](i).SetRealtimeProbe(hub)
+		return hub, nil
+	})
 	do.Provide(injector, func(i do.Injector) (*server.Server, error) {
 		return server.New(
 			do.MustInvoke[*config.Config](i),
@@ -202,6 +218,7 @@ func registerHTTP(injector do.Injector) {
 			do.MustInvoke[*service.PageService](i),
 			do.MustInvoke[*service.FolderService](i),
 			do.MustInvoke[*service.TeamService](i),
+			do.MustInvoke[*realtime.Hub](i),
 		), nil
 	})
 	do.Provide(injector, func(i do.Injector) (*serve.Server, error) {
