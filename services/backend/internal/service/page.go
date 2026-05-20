@@ -53,18 +53,18 @@ type PageAccess struct {
 // publish/unpublish, and folder linkage. Authorization is enforced at every
 // entry point against team_members.
 type PageService struct {
-	cfg            *config.Config
-	logger         *slog.Logger
-	pool           *pgxpool.Pool
-	pages          *repository.PageRepo
-	folders        *repository.FolderRepo
-	pageVersions   *repository.PageVersionRepo
-	publishEvents  *repository.PagePublishEventRepo
-	templates      *repository.TemplateRepo
-	users          *repository.UserRepo
-	teams          *repository.TeamRepo
-	collaboration  *repository.PageCollaborationRepo
-	realtime       RealtimeProbe
+	cfg           *config.Config
+	logger        *slog.Logger
+	pool          *pgxpool.Pool
+	pages         *repository.PageRepo
+	folders       *repository.FolderRepo
+	pageVersions  *repository.PageVersionRepo
+	publishEvents *repository.PagePublishEventRepo
+	templates     *repository.TemplateRepo
+	users         *repository.UserRepo
+	teams         *repository.TeamRepo
+	collaboration *repository.PageCollaborationRepo
+	realtime      RealtimeProbe
 }
 
 // NewPageService wires deps. collaboration may be nil during early bring-up

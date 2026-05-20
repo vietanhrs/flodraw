@@ -3,6 +3,7 @@ package realtime
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"sync"
@@ -13,6 +14,12 @@ import (
 
 	"github.com/vietanhrs/flodraw/services/backend/internal/repository"
 )
+
+type collaborationRepository interface {
+	GetState(context.Context, repository.Querier, uuid.UUID) (repository.CollaborationState, error)
+	ListUpdatesAfter(context.Context, repository.Querier, uuid.UUID, int64) ([]repository.CollaborationUpdate, error)
+	AppendUpdate(context.Context, repository.Querier, uuid.UUID, uuid.UUID, string, []byte) (repository.CollaborationUpdate, error)
+}
 
 // Hub owns per-page realtime rooms. It is safe for concurrent use.
 //
@@ -26,7 +33,7 @@ import (
 // reached. See server.handleCollaboration.
 type Hub struct {
 	pool   *pgxpool.Pool
-	repo   *repository.PageCollaborationRepo
+	repo   collaborationRepository
 	logger *slog.Logger
 
 	mu    sync.RWMutex
@@ -89,8 +96,8 @@ func (h *Hub) Serve(ctx context.Context, ws *websocket.Conn, pageID uuid.UUID, u
 		conn.closeWithReason(websocket.StatusInternalError, "duplicate connection id")
 		return
 	}
-	defer room.remove(conn.id)
 	defer conn.closeWithReason(websocket.StatusNormalClosure, "session ended")
+	defer h.handleDisconnect(room, conn)
 
 	// Bound the read/write loops to the request lifetime.
 	loopCtx, cancel := context.WithCancel(ctx)
@@ -106,6 +113,21 @@ func (h *Hub) Serve(ctx context.Context, ws *websocket.Conn, pageID uuid.UUID, u
 				slog.Any("error", err))
 		}
 	}
+}
+
+func (h *Hub) handleDisconnect(room *Room, conn *Conn) {
+	removed, wasJoined := room.remove(conn.id)
+	if !removed || !wasJoined {
+		return
+	}
+	room.broadcast(ServerMessage{
+		Type:         MsgTypeAwareness,
+		ConnectionID: conn.id,
+		UserID:       conn.user.ID.String(),
+		DisplayName:  conn.effectiveDisplayName(),
+		Role:         conn.role,
+		Awareness:    json.RawMessage("null"),
+	}, conn.id)
 }
 
 // runReadLoop dispatches incoming frames by message type. The first frame
@@ -154,7 +176,9 @@ func (h *Hub) handleJoin(ctx context.Context, room *Room, conn *Conn, pageID uui
 	}
 	conn.displayName = msg.DisplayName
 	conn.color = msg.Color
-	conn.joined = true
+
+	room.historyMu.Lock()
+	defer room.historyMu.Unlock()
 
 	// Pull the latest compacted state row (if any) plus updates beyond
 	// its state_version. The client merges them via the CRDT library.
@@ -205,16 +229,20 @@ func (h *Hub) handleJoin(ctx context.Context, room *Room, conn *Conn, pageID uui
 		Presences: room.presences(conn.id),
 	})
 
+	if !room.markJoined(conn.id) {
+		return errConnClosed
+	}
+
 	// Tell everyone else that a new presence joined. Using an awareness
 	// envelope keeps the protocol surface flat — clients render presence
 	// updates from a single message type.
 	room.broadcast(ServerMessage{
-		Type:        MsgTypeAwareness,
+		Type:         MsgTypeAwareness,
 		ConnectionID: conn.id,
-		UserID:      conn.user.ID.String(),
-		DisplayName: conn.effectiveDisplayName(),
-		Role:        conn.role,
-		Awareness:   conn.awareness,
+		UserID:       conn.user.ID.String(),
+		DisplayName:  conn.effectiveDisplayName(),
+		Role:         conn.role,
+		Awareness:    conn.awareness,
 	}, conn.id)
 	return nil
 }
@@ -226,7 +254,7 @@ func (h *Hub) handleAwareness(room *Room, conn *Conn, msg ClientMessage) {
 		conn.writeError(ErrCodeNotJoined, "send a join frame before awareness")
 		return
 	}
-	conn.awareness = msg.Awareness
+	room.setAwareness(conn.id, msg.Awareness)
 	room.broadcast(ServerMessage{
 		Type:         MsgTypeAwareness,
 		ConnectionID: conn.id,
@@ -254,11 +282,14 @@ func (h *Hub) handleDocUpdate(ctx context.Context, room *Room, conn *Conn, pageI
 		conn.writeError(ErrCodeInvalidMessage, "doc-update missing update payload")
 		return nil
 	}
-	data, err := base64.StdEncoding.DecodeString(msg.Update)
-	if err != nil {
+	data, ok := decodeUpdatePayload(msg.Update)
+	if !ok {
 		conn.writeError(ErrCodeInvalidMessage, "doc-update payload is not valid base64")
 		return nil
 	}
+	room.historyMu.Lock()
+	defer room.historyMu.Unlock()
+
 	saved, err := h.repo.AppendUpdate(ctx, h.pool, pageID, conn.user.ID, CRDTProvider, data)
 	if err != nil {
 		h.logger.Error("append collaboration update",
@@ -279,4 +310,9 @@ func (h *Hub) handleDocUpdate(ctx context.Context, room *Room, conn *Conn, pageI
 	}
 	room.broadcast(out, conn.id)
 	return nil
+}
+
+func decodeUpdatePayload(encoded string) ([]byte, bool) {
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	return data, err == nil
 }

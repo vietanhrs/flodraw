@@ -1,6 +1,7 @@
 package realtime
 
 import (
+	"encoding/json"
 	"sync"
 
 	"github.com/google/uuid"
@@ -12,6 +13,10 @@ import (
 // docs/technical-design.md "Realtime Collaboration Design".
 type Room struct {
 	pageID uuid.UUID
+
+	// historyMu serializes join replay with persisted doc-update append and
+	// broadcast, so a catch-up client cannot miss or duplicate live updates.
+	historyMu sync.Mutex
 
 	mu    sync.Mutex
 	conns map[string]*Conn
@@ -45,10 +50,12 @@ func (r *Room) add(c *Conn) bool {
 }
 
 // remove unregisters a connection and fires onEmpty when the room empties.
-// Safe to call multiple times for the same connection.
-func (r *Room) remove(connectionID string) {
+// Safe to call multiple times for the same connection. The return values tell
+// callers whether a connection was removed and whether it had completed join.
+func (r *Room) remove(connectionID string) (bool, bool) {
 	r.mu.Lock()
-	_, present := r.conns[connectionID]
+	c, present := r.conns[connectionID]
+	wasJoined := present && c.joined
 	if present {
 		delete(r.conns, connectionID)
 	}
@@ -57,6 +64,7 @@ func (r *Room) remove(connectionID string) {
 	if present && empty && r.onEmpty != nil {
 		r.onEmpty()
 	}
+	return present, wasJoined
 }
 
 // size reports the current connection count. Used by tests and the
@@ -65,6 +73,32 @@ func (r *Room) size() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.conns)
+}
+
+// markJoined makes a connection visible to room broadcasts and presence
+// snapshots after its join catch-up frames have been enqueued.
+func (r *Room) markJoined(connectionID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c, ok := r.conns[connectionID]
+	if !ok {
+		return false
+	}
+	c.joined = true
+	return true
+}
+
+// setAwareness stores the latest opaque awareness payload for presence-list
+// snapshots. The caller is responsible for validating that the conn joined.
+func (r *Room) setAwareness(connectionID string, awareness json.RawMessage) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c, ok := r.conns[connectionID]
+	if !ok {
+		return false
+	}
+	c.awareness = awareness
+	return true
 }
 
 // presences returns a snapshot of joined presences excluding exceptID.

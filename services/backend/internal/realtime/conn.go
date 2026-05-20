@@ -29,8 +29,8 @@ type Conn struct {
 	user repository.User
 	role string
 
-	// joined is set once the client sends MsgTypeJoin. doc-update and
-	// awareness messages received before join are dropped with an error.
+	// joined is set after MsgTypeJoin catch-up frames have been enqueued.
+	// doc-update and awareness messages received before then are rejected.
 	joined      bool
 	displayName string
 	color       string

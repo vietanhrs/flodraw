@@ -73,7 +73,9 @@ func makePage(t *testing.T, h *harness, u *userSession) string {
 	resp, body := h.do(t, u.client, http.MethodPost, "/v1/pages",
 		map[string]any{"teamId": u.teamID}, u.withCSRF())
 	require.Equal(t, http.StatusCreated, resp.StatusCode, "body: %s", body)
-	var page struct{ ID string `json:"id"` }
+	var page struct {
+		ID string `json:"id"`
+	}
 	require.NoError(t, json.Unmarshal(body, &page))
 	return page.ID
 }
@@ -150,6 +152,13 @@ func TestE2E_Collaboration_JoinAndDocUpdateBroadcast(t *testing.T) {
 	is.Equal(updateBytes, got)
 	must.NotNil(docMsg.UpdateID)
 	is.Positive(*docMsg.UpdateID)
+
+	// Peers are told when a collaborator leaves so presence can be removed.
+	must.NoError(c2.Close(websocket.StatusNormalClosure, "leaving"))
+	leave := readServerMessage(t, c1)
+	is.Equal(realtime.MsgTypeAwareness, leave.Type)
+	is.Equal(j2.ConnectionID, leave.ConnectionID)
+	is.Equal(json.RawMessage("null"), leave.Awareness)
 
 	// Update is persisted in page_collaboration_updates.
 	var count int
