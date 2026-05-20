@@ -1,14 +1,26 @@
-name: admin-ci
+name: frontend-ci
 
 on:
   push:
     branches: [main]
     paths:
       - 'apps/admin/**'
+      - 'apps/web/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'bun.lock'
+      - 'tsconfig.base.json'
+      - 'eslint.config.js'
       - '.github/workflows/admin-ci.yml'
   pull_request:
     paths:
       - 'apps/admin/**'
+      - 'apps/web/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'bun.lock'
+      - 'tsconfig.base.json'
+      - 'eslint.config.js'
       - '.github/workflows/admin-ci.yml'
 
 permissions:
@@ -17,9 +29,6 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/admin
     steps:
       - uses: actions/checkout@v4
 
@@ -34,3 +43,6 @@ jobs:
 
       - name: Build
         run: bun run build
+
+      - name: Build Storybook
+        run: bun run build-storybook
