@@ -311,6 +311,60 @@ func TestE2E_UpdateMemberRoleAndRemoveMember(t *testing.T) {
 	is.Equal(http.StatusBadRequest, resp.StatusCode)
 }
 
+func TestE2E_SignupInviteTokenExpired(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+	must := require.New(t)
+
+	owner := signupSession(t, h, "owner-expired@example.com")
+	verifyEmail(t, h, "owner-expired@example.com")
+
+	rawToken, hash := "expiredraw", hashOf(t, "expiredraw")
+	_, err := h.pool.Exec(context.Background(),
+		`INSERT INTO team_invites (team_id, email, role, token_hash, invited_by, expires_at)
+		 SELECT $1, 'invitee-expired@example.com', 'editor', $2, owner_user_id, now() - interval '1 hour'
+		 FROM teams WHERE id = $1`,
+		owner.teamID, hash)
+	must.NoError(err)
+
+	resp, body := h.do(t, h.client(t), http.MethodPost, "/v1/auth/signup", map[string]any{
+		"email":       "invitee-expired@example.com",
+		"password":    "supersecret",
+		"displayName": "Invitee",
+		"inviteToken": rawToken,
+	}, nil)
+	// Per design L179: 400, not 410 (the accept-endpoint 410 contract).
+	is.Equal(http.StatusBadRequest, resp.StatusCode, "body: %s", body)
+	is.Contains(string(body), "invite_token_expired")
+}
+
+func TestE2E_SignupInviteNotPending(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+	must := require.New(t)
+
+	owner := signupSession(t, h, "owner-cancelled@example.com")
+	verifyEmail(t, h, "owner-cancelled@example.com")
+
+	rawToken, hash := "cancelledraw", hashOf(t, "cancelledraw")
+	_, err := h.pool.Exec(context.Background(),
+		`INSERT INTO team_invites (team_id, email, role, token_hash, invited_by, expires_at, status, cancelled_at)
+		 SELECT $1, 'invitee-cancelled@example.com', 'editor', $2, owner_user_id, now() + interval '1 hour', 'cancelled', now()
+		 FROM teams WHERE id = $1`,
+		owner.teamID, hash)
+	must.NoError(err)
+
+	resp, body := h.do(t, h.client(t), http.MethodPost, "/v1/auth/signup", map[string]any{
+		"email":       "invitee-cancelled@example.com",
+		"password":    "supersecret",
+		"displayName": "Invitee",
+		"inviteToken": rawToken,
+	}, nil)
+	// Per design L179: 400, not 409 (the accept-endpoint 409 contract).
+	is.Equal(http.StatusBadRequest, resp.StatusCode, "body: %s", body)
+	is.Contains(string(body), "invite_not_pending")
+}
+
 func TestE2E_SignupInviteClaimMismatch(t *testing.T) {
 	h := newHarness(t)
 	is := assert.New(t)

@@ -327,16 +327,13 @@ func (s *TeamService) ResendInvite(ctx context.Context, teamID, inviteID, actorI
 //   - user email not verified           → ErrEmailNotVerified (403)
 //   - user verified email != invite     → ErrInviteEmailMismatch (400)
 func (s *TeamService) AcceptInvite(ctx context.Context, rawToken string, actorID uuid.UUID) (*repository.Team, error) {
-	inv, user, err := s.lookupInviteForAction(ctx, rawToken)
+	inv, err := s.lookupInviteForAction(ctx, rawToken)
 	if err != nil {
 		return nil, err
 	}
-	if user == nil { // shouldn't happen for accept — session loader populates the user
-		actor, err := s.users.GetUserByID(ctx, s.pool, actorID)
-		if err != nil {
-			return nil, fmt.Errorf("load actor: %w", err)
-		}
-		user = &actor
+	user, err := s.users.GetUserByID(ctx, s.pool, actorID)
+	if err != nil {
+		return nil, fmt.Errorf("load actor: %w", err)
 	}
 	if user.EmailVerifiedAt == nil {
 		return nil, ErrEmailNotVerified
@@ -521,25 +518,29 @@ func (s *TeamService) requireVerifiedEmail(ctx context.Context, userID uuid.UUID
 	return nil
 }
 
-func (s *TeamService) lookupInviteForAction(ctx context.Context, rawToken string) (*repository.TeamInvite, *repository.User, error) {
+// lookupInviteForAction resolves a raw invite token to a still-acceptable
+// pending invite. Returns ErrInviteNotFound for unknown tokens,
+// ErrInviteNotPending for terminal invites, ErrInviteTokenExpired for
+// past-expiry invites. Callers do the user-side checks separately.
+func (s *TeamService) lookupInviteForAction(ctx context.Context, rawToken string) (*repository.TeamInvite, error) {
 	if strings.TrimSpace(rawToken) == "" {
-		return nil, nil, ErrInviteNotFound
+		return nil, ErrInviteNotFound
 	}
 	hash := auth.HashSessionToken(rawToken)
 	inv, err := s.teams.GetInviteByTokenHash(ctx, s.pool, hash)
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
-			return nil, nil, ErrInviteNotFound
+			return nil, ErrInviteNotFound
 		}
-		return nil, nil, err
+		return nil, fmt.Errorf("load invite by token: %w", err)
 	}
 	if inv.Status != "pending" {
-		return nil, nil, ErrInviteNotPending
+		return nil, ErrInviteNotPending
 	}
 	if !inv.ExpiresAt.After(time.Now().UTC()) {
-		return nil, nil, ErrInviteTokenExpired
+		return nil, ErrInviteTokenExpired
 	}
-	return &inv, nil, nil
+	return &inv, nil
 }
 
 func (s *TeamService) validateAcceptable(inv repository.TeamInvite, user repository.User, now time.Time) error {
