@@ -26,6 +26,6 @@ export default defineConfig({
     dedupe: ['react', 'react-dom'],
   },
   optimizeDeps: {
-    exclude: ['@flodesk/grain'],
+    include: ['@flodesk/grain'],
   },
 })
