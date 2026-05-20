@@ -385,12 +385,23 @@ func (s *PageService) PublishPage(ctx context.Context, pageID uuid.UUID, request
 
 	var updated repository.Page
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// Lock the page row so concurrent publishers serialise on
+		// MAX(version_number)+1 in pageVersions.Snapshot below; without
+		// this the unique (page_id, version_number) constraint races
+		// and one caller surfaces as 500.
+		locked, err := s.pages.LockPageByID(ctx, tx, page.ID)
+		if err != nil {
+			if errors.Is(err, repository.ErrNotFound) {
+				return ErrPageNotFound
+			}
+			return err
+		}
 		if _, err := s.pageVersions.Snapshot(ctx, tx, repository.SnapshotInput{
-			PageID: page.ID, PageData: page.PageData, PageDataVersion: page.PageDataVersion, CreatedBy: actorID,
+			PageID: locked.ID, PageData: locked.PageData, PageDataVersion: locked.PageDataVersion, CreatedBy: actorID,
 		}); err != nil {
 			return err
 		}
-		p, err := s.pages.SetPublication(ctx, tx, page.ID, &slugPtr, &now, actorID)
+		p, err := s.pages.SetPublication(ctx, tx, locked.ID, &slugPtr, &now, actorID)
 		if err != nil {
 			if errors.Is(err, repository.ErrUniqueViolation) {
 				return ErrPublishSlugInUse

@@ -91,6 +91,24 @@ func (r *PageRepo) GetPageByID(ctx context.Context, q Querier, id uuid.UUID) (Pa
 	return p, nil
 }
 
+// LockPageByID acquires a row-level lock on the active page and returns its
+// current state. Used to serialise writers that allocate the next
+// page_versions.version_number (publish, explicit save with pageData), which
+// would otherwise race on MAX(version_number)+1 and surface as a unique
+// violation. Must be called inside a transaction; ErrNotFound when the page
+// is missing or soft-deleted.
+func (r *PageRepo) LockPageByID(ctx context.Context, q Querier, id uuid.UUID) (Page, error) {
+	row := q.QueryRow(ctx, `SELECT `+pageColumns+` FROM pages WHERE id = $1 AND deleted_at IS NULL FOR UPDATE`, id)
+	p, err := scanPage(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Page{}, ErrNotFound
+	}
+	if err != nil {
+		return Page{}, fmt.Errorf("lock page: %w", err)
+	}
+	return p, nil
+}
+
 // GetPublicPageBySlug returns the currently published page with the given
 // slug. ErrNotFound if no such active publication exists.
 func (r *PageRepo) GetPublicPageBySlug(ctx context.Context, q Querier, slug string) (Page, error) {
