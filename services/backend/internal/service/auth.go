@@ -2,8 +2,6 @@ package service
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -24,15 +22,23 @@ import (
 // issuance. It is the only place that knows how the user/team/session rows
 // must be created together to satisfy the deferred owner-membership trigger.
 type AuthService struct {
-	cfg        *config.Config
-	logger     *slog.Logger
-	pool       *pgxpool.Pool
-	users      *repository.UserRepo
-	teams      *repository.TeamRepo
-	sessions   *repository.SessionRepo
-	verifs     *repository.EmailVerificationRepo
-	csrf       *auth.CSRF
-	hashParams auth.HashParams
+	cfg          *config.Config
+	logger       *slog.Logger
+	pool         *pgxpool.Pool
+	users        *repository.UserRepo
+	teams        *repository.TeamRepo
+	sessions     *repository.SessionRepo
+	verifs       *repository.EmailVerificationRepo
+	inviteLookup InviteLookup
+	csrf         *auth.CSRF
+	hashParams   auth.HashParams
+}
+
+// InviteLookup is the subset of TeamService that AuthService needs to
+// validate an inviteToken claim on signup without taking a hard dependency
+// on the full team service. The team service implements this interface.
+type InviteLookup interface {
+	ValidateInviteForSignup(ctx context.Context, rawToken, signupEmail string) (*repository.TeamInvite, error)
 }
 
 // NewAuthService wires repository and primitive dependencies.
@@ -64,6 +70,12 @@ func NewAuthService(
 		},
 	}
 }
+
+// SetInviteLookup wires the invite validator after construction. It is
+// optional: when nil, signup ignores the inviteToken claim (the same
+// behavior as the original implementation). Step 9 wires the team service
+// here so signup rejects bad invite claims with the documented 400 codes.
+func (s *AuthService) SetInviteLookup(lookup InviteLookup) { s.inviteLookup = lookup }
 
 // SignupInput is the input to Signup. InviteToken is optional; for step 6 it
 // is hashed and stored on the verification token row, but invite acceptance
@@ -117,7 +129,17 @@ func (s *AuthService) Signup(ctx context.Context, in SignupInput) (*SignupResult
 
 	var inviteHash *string
 	if in.InviteToken != nil && *in.InviteToken != "" {
-		h := sha256Hex(*in.InviteToken)
+		// Per design L179, signup rejects an invite token that is
+		// expired, not pending, or whose email does not match the
+		// signup email — before any user row is written. The hashed
+		// claim is stored on the verification token row so the
+		// confirm step (after email verification) can auto-accept.
+		if s.inviteLookup != nil {
+			if _, err := s.inviteLookup.ValidateInviteForSignup(ctx, *in.InviteToken, email); err != nil {
+				return nil, err
+			}
+		}
+		h := auth.HashSessionToken(*in.InviteToken)
 		inviteHash = &h
 	}
 
@@ -303,9 +325,4 @@ func normalizeEmail(in string) (string, error) {
 		return "", err
 	}
 	return strings.ToLower(addr.Address), nil
-}
-
-func sha256Hex(s string) string {
-	sum := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(sum[:])
 }

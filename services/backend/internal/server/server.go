@@ -28,6 +28,7 @@ type Server struct {
 	templateService          *service.TemplateService
 	pageService              *service.PageService
 	folderService            *service.FolderService
+	teamService              *service.TeamService
 }
 
 // New constructs a Server with the services it needs.
@@ -41,6 +42,7 @@ func New(
 	templates *service.TemplateService,
 	pages *service.PageService,
 	folders *service.FolderService,
+	teams *service.TeamService,
 ) *Server {
 	return &Server{
 		cfg:                      cfg,
@@ -52,6 +54,7 @@ func New(
 		templateService:          templates,
 		pageService:              pages,
 		folderService:            folders,
+		teamService:              teams,
 	}
 }
 
@@ -68,8 +71,9 @@ func (s *Server) Mount(r chi.Router) {
 		r.Get("/auth/google/callback", notImplemented)
 		r.Post("/auth/email/verification/confirm", s.handleConfirmEmailVerification)
 
-		// Public-by-token routes (no session, payload carries authz).
-		r.Route("/invites", s.routeInvites)
+		// Public-by-token route (no session, payload carries authz).
+		// Per OpenAPI POST /v1/invites/decline overrides security: [].
+		r.Post("/invites/decline", s.handleDeclineInvite)
 
 		// Public read route — anyone can fetch a published page.
 		r.Get("/public/pages/{slug}", s.handlePublicPage)
@@ -107,6 +111,8 @@ func (s *Server) Mount(r chi.Router) {
 				r.Post("/folders", s.handleCreateFolder)
 				r.Patch("/folders/{folderID}", s.handleRenameFolder)
 				r.Delete("/folders/{folderID}", s.handleDeleteFolder)
+
+				r.Post("/invites/accept", s.handleAcceptInvite)
 			})
 
 			// Realtime collaboration upgrade endpoint (step 11).
@@ -129,28 +135,21 @@ func (s *Server) Mount(r chi.Router) {
 				})
 			})
 
-			// Stub routes for endpoints landing in later action plan steps.
-			r.Route("/teams", s.routeTeams)
+			// Teams subtree. GET routes are session-only; the CSRF
+			// middleware short-circuits on GET/HEAD/OPTIONS so it is
+			// safe to apply across the whole subtree.
+			r.Route("/teams", func(r chi.Router) {
+				r.Use(s.requireCSRF)
+				r.Get("/{teamID}/members", s.handleListTeamMembers)
+				r.Post("/{teamID}/members", s.handleInviteTeamMember)
+				r.Patch("/{teamID}/members/{userID}", s.handleUpdateTeamMemberRole)
+				r.Delete("/{teamID}/members/{userID}", s.handleRemoveTeamMember)
+				r.Get("/{teamID}/invites", s.handleListTeamInvites)
+				r.Delete("/{teamID}/invites/{inviteID}", s.handleCancelTeamInvite)
+				r.Post("/{teamID}/invites/{inviteID}/resend", s.handleResendTeamInvite)
+			})
 		})
 	})
-}
-
-// ----- Stub route groups (later action plan steps) -----
-
-func (s *Server) routeTeams(r chi.Router) {
-	r.Get("/{teamID}/members", notImplemented)
-	r.Post("/{teamID}/members", notImplemented)
-	r.Patch("/{teamID}/members/{userID}", notImplemented)
-	r.Delete("/{teamID}/members/{userID}", notImplemented)
-	r.Get("/{teamID}/invites", notImplemented)
-	r.Post("/{teamID}/invites", notImplemented)
-	r.Delete("/{teamID}/invites/{inviteID}", notImplemented)
-	r.Post("/{teamID}/invites/{inviteID}/resend", notImplemented)
-}
-
-func (s *Server) routeInvites(r chi.Router) {
-	r.Post("/accept", notImplemented)
-	r.Post("/decline", notImplemented)
 }
 
 func (s *Server) handleCollaboration(w http.ResponseWriter, _ *http.Request) {

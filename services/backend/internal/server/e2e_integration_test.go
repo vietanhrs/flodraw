@@ -79,6 +79,7 @@ func newHarness(t *testing.T) *harness {
 	cfg.Auth.CSRFSecret = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" // 32 bytes — tests only
 	cfg.Auth.SessionTTL = time.Hour
 	cfg.Auth.VerificationTTL = time.Hour
+	cfg.Auth.InviteTTL = time.Hour
 	cfg.Auth.PasswordMinLen = 8
 	cfg.Auth.PersonalTeamName = "Personal"
 	cfg.Auth.Cookie = config.CookieConfig{
@@ -117,8 +118,11 @@ func newHarness(t *testing.T) *harness {
 	templateSvc := service.NewTemplateService(pool, templates, service.NewPreviewHTMLSanitizer())
 	pageSvc := service.NewPageService(cfg, logger, pool, pages, folders, pageVersions, publishEvents, templates, users, teams)
 	folderSvc := service.NewFolderService(pool, folders, pages, users, teams)
+	teamSvc := service.NewTeamService(cfg, logger, pool, teams, users)
+	authSvc.SetInviteLookup(teamSvc)
+	verifSvc.SetInviteAcceptor(teamSvc)
 
-	srv := server.New(cfg, logger, authSvc, verifSvc, userSvc, categorySvc, templateSvc, pageSvc, folderSvc)
+	srv := server.New(cfg, logger, authSvc, verifSvc, userSvc, categorySvc, templateSvc, pageSvc, folderSvc, teamSvc)
 	mux := chi.NewRouter()
 	srv.Mount(mux)
 

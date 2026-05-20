@@ -54,6 +54,7 @@ type AuthConfig struct {
 	CSRFSecret       string        `mapstructure:"csrf-secret"`
 	SessionTTL       time.Duration `mapstructure:"session-ttl"`
 	VerificationTTL  time.Duration `mapstructure:"verification-ttl"`
+	InviteTTL        time.Duration `mapstructure:"invite-ttl"`
 	PasswordMinLen   int           `mapstructure:"password-min-len"`
 	Cookie           CookieConfig  `mapstructure:"cookie"`
 	PersonalTeamName string        `mapstructure:"personal-team-name"`
@@ -124,6 +125,7 @@ func setDefaults() {
 
 	viper.SetDefault("auth.session-ttl", 30*24*time.Hour)
 	viper.SetDefault("auth.verification-ttl", 24*time.Hour)
+	viper.SetDefault("auth.invite-ttl", 7*24*time.Hour)
 	viper.SetDefault("auth.password-min-len", 8)
 	viper.SetDefault("auth.personal-team-name", "Personal")
 	viper.SetDefault("auth.cookie.name", "flodraw_session")
@@ -162,6 +164,9 @@ func (c *Config) validate() error {
 	}
 	if c.Auth.VerificationTTL <= 0 {
 		return fmt.Errorf("auth.verification-ttl must be positive")
+	}
+	if c.Auth.InviteTTL <= 0 {
+		return fmt.Errorf("auth.invite-ttl must be positive")
 	}
 	if c.Auth.PasswordMinLen < 8 {
 		return fmt.Errorf("auth.password-min-len must be at least 8")
