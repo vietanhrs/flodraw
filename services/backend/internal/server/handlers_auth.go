@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 
@@ -45,7 +46,21 @@ func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
 		InviteToken: req.InviteToken,
 	})
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		// Per design L179 and OpenAPI, invite-claim failures during
+		// email/password signup must surface as 400 with the same
+		// stable codes the accept/decline endpoints use at 410/409.
+		// Intercept here so the global mapper (which serves the
+		// invite-action contract) is not used.
+		switch {
+		case errors.Is(err, service.ErrInviteTokenExpired):
+			writeError(w, http.StatusBadRequest, "invite_token_expired", "invite token has expired")
+		case errors.Is(err, service.ErrInviteNotPending):
+			writeError(w, http.StatusBadRequest, "invite_not_pending", "invite is not pending")
+		case errors.Is(err, service.ErrInviteEmailMismatch):
+			writeError(w, http.StatusBadRequest, "invite_email_mismatch", "invite email does not match signup email")
+		default:
+			writeServiceError(w, s.logger, err)
+		}
 		return
 	}
 	auth.SetSessionCookie(w, s.cfg.Auth.Cookie, result.SessionToken, result.SessionExpiresAt)

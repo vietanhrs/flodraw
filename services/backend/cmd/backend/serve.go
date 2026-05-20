@@ -172,6 +172,21 @@ func registerAuthGraph(injector do.Injector) {
 			do.MustInvoke[*repository.TeamRepo](i),
 		), nil
 	})
+	do.Provide(injector, func(i do.Injector) (*service.TeamService, error) {
+		teams := service.NewTeamService(
+			do.MustInvoke[*config.Config](i),
+			do.MustInvoke[*slog.Logger](i),
+			do.MustInvoke[*pgxpool.Pool](i),
+			do.MustInvoke[*repository.TeamRepo](i),
+			do.MustInvoke[*repository.UserRepo](i),
+		)
+		// Wire the cross-cutting hooks: signup validates the invite
+		// claim through TeamService before creating the user, and
+		// email verification auto-accepts the stored claim on success.
+		do.MustInvoke[*service.AuthService](i).SetInviteLookup(teams)
+		do.MustInvoke[*service.EmailVerificationService](i).SetInviteAcceptor(teams)
+		return teams, nil
+	})
 }
 
 func registerHTTP(injector do.Injector) {
@@ -186,6 +201,7 @@ func registerHTTP(injector do.Injector) {
 			do.MustInvoke[*service.TemplateService](i),
 			do.MustInvoke[*service.PageService](i),
 			do.MustInvoke[*service.FolderService](i),
+			do.MustInvoke[*service.TeamService](i),
 		), nil
 	})
 	do.Provide(injector, func(i do.Injector) (*serve.Server, error) {

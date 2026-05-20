@@ -20,11 +20,19 @@ import (
 // verification. Email delivery itself is stubbed: Send returns the raw token
 // so dev/test can confirm; production wires a mailer in a later step.
 type EmailVerificationService struct {
-	cfg    *config.Config
-	logger *slog.Logger
-	pool   *pgxpool.Pool
-	users  *repository.UserRepo
-	verifs *repository.EmailVerificationRepo
+	cfg            *config.Config
+	logger         *slog.Logger
+	pool           *pgxpool.Pool
+	users          *repository.UserRepo
+	verifs         *repository.EmailVerificationRepo
+	inviteAcceptor InviteAcceptor
+}
+
+// InviteAcceptor is the subset of TeamService used to auto-accept the
+// stored invite claim after email verification succeeds. Pulled out so
+// EmailVerificationService does not take a hard dependency on TeamService.
+type InviteAcceptor interface {
+	AcceptInviteByHash(ctx context.Context, q repository.Querier, tokenHash string, userID uuid.UUID, now time.Time) (*repository.Team, error)
 }
 
 // NewEmailVerificationService wires the deps.
@@ -37,6 +45,13 @@ func NewEmailVerificationService(
 ) *EmailVerificationService {
 	return &EmailVerificationService{cfg: cfg, logger: logger, pool: pool, users: users, verifs: verifs}
 }
+
+// SetInviteAcceptor wires the invite acceptor after construction. When
+// nil, a stored invite claim is logged and discarded (the pre-step-9
+// behavior). When set, the claim is auto-accepted on successful
+// verification; per design L187 a failed acceptance does not roll back
+// the verification.
+func (s *EmailVerificationService) SetInviteAcceptor(a InviteAcceptor) { s.inviteAcceptor = a }
 
 // Send creates a fresh verification token for the user's current email.
 // No-op if the user is already verified (caller returns 202 anyway).
@@ -110,10 +125,48 @@ func (s *EmailVerificationService) Confirm(ctx context.Context, rawToken string)
 		if err := s.users.MarkEmailVerified(ctx, tx, tok.UserID, now); err != nil && !errors.Is(err, repository.ErrNotFound) {
 			return fmt.Errorf("mark email verified: %w", err)
 		}
-		if tok.PendingInviteTokenHash != nil {
-			s.logger.InfoContext(ctx, "invite claim pending — acceptance lands in step 9",
-				slog.String("user_id", tok.UserID.String()))
+		if tok.PendingInviteTokenHash != nil && s.inviteAcceptor != nil {
+			// Per design L187, verification must succeed even if
+			// the stored invite claim can no longer be accepted.
+			// Use a subtransaction so an unexpected SQL fault in
+			// AcceptInviteByHash rolls back only the invite work,
+			// not the verification commit.
+			sub, berr := tx.Begin(ctx)
+			if berr != nil {
+				s.logInviteClaimDiscarded(ctx, tok.UserID, berr)
+			} else {
+				_, ierr := s.inviteAcceptor.AcceptInviteByHash(ctx, sub, *tok.PendingInviteTokenHash, tok.UserID, now)
+				if ierr != nil {
+					_ = sub.Rollback(ctx)
+					s.logInviteClaimDiscarded(ctx, tok.UserID, ierr)
+				} else if cerr := sub.Commit(ctx); cerr != nil {
+					s.logInviteClaimDiscarded(ctx, tok.UserID, cerr)
+				}
+			}
 		}
 		return nil
 	})
+}
+
+// logInviteClaimDiscarded emits a low-cardinality log line for the
+// design-L187 swallow path. The message string is stable; the reason
+// attribute classifies expected failures so dashboards can group by it.
+func (s *EmailVerificationService) logInviteClaimDiscarded(ctx context.Context, userID uuid.UUID, err error) {
+	reason := "internal"
+	switch {
+	case errors.Is(err, ErrInviteNotFound):
+		reason = "token_unknown"
+	case errors.Is(err, ErrInviteTokenExpired):
+		reason = "token_expired"
+	case errors.Is(err, ErrInviteNotPending):
+		reason = "not_pending"
+	case errors.Is(err, ErrInviteEmailMismatch):
+		reason = "email_mismatch"
+	case errors.Is(err, ErrEmailNotVerified):
+		reason = "email_not_verified"
+	}
+	s.logger.InfoContext(ctx, "invite claim discarded after verification",
+		slog.String("user_id", userID.String()),
+		slog.String("reason", reason),
+		slog.Any("error", err))
 }

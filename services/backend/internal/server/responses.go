@@ -71,6 +71,20 @@ func writeServiceError(w http.ResponseWriter, logger *slog.Logger, err error) {
 		writeError(w, http.StatusConflict, "slug_in_use", "publish slug is held by another active page")
 	case errors.Is(err, service.ErrCrossTeamFolderLink):
 		writeError(w, http.StatusBadRequest, "invalid_input", "folder and page must belong to the same team")
+	case errors.Is(err, service.ErrTeamNotFound):
+		writeError(w, http.StatusNotFound, errCodeNotFound, "team not found")
+	case errors.Is(err, service.ErrInviteNotFound):
+		writeError(w, http.StatusNotFound, errCodeNotFound, "invite not found")
+	case errors.Is(err, service.ErrInviteTokenExpired):
+		writeError(w, http.StatusGone, "invite_token_expired", "invite token has expired")
+	case errors.Is(err, service.ErrInviteNotPending):
+		writeError(w, http.StatusConflict, "invite_not_pending", "invite is not pending")
+	case errors.Is(err, service.ErrInviteEmailMismatch):
+		writeError(w, http.StatusBadRequest, "invite_email_mismatch", "invite email does not match account email")
+	case errors.Is(err, service.ErrEmailNotVerified):
+		writeError(w, http.StatusForbidden, "email_not_verified", "email must be verified for this action")
+	case errors.Is(err, service.ErrCannotModifyOwner):
+		writeError(w, http.StatusBadRequest, "invalid_input", "cannot modify the team owner via this endpoint")
 	default:
 		logger.Error("unhandled service error", slog.Any("error", err))
 		writeError(w, http.StatusInternalServerError, "internal_error", "an unexpected error occurred")
