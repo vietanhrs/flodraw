@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/semaphore"
 
 	"github.com/vietanhrs/flodraw/services/backend/internal/auth"
 	"github.com/vietanhrs/flodraw/services/backend/internal/config"
@@ -21,6 +22,12 @@ import (
 // AuthService orchestrates signup, login, logout, session loading, and CSRF
 // issuance. It is the only place that knows how the user/team/session rows
 // must be created together to satisfy the deferred owner-membership trigger.
+//
+// hashSem caps how many argon2id Hash/Verify calls can run at once. Each
+// call holds MemoryKiB resident and runs Parallelism worker threads, so a
+// burst of concurrent logins would otherwise OOM or thrash CPU. Excess
+// callers block on Acquire bounded by the request ctx and bail out
+// cleanly if the timeout fires.
 type AuthService struct {
 	cfg          *config.Config
 	logger       *slog.Logger
@@ -32,6 +39,7 @@ type AuthService struct {
 	inviteLookup InviteLookup
 	csrf         *auth.CSRF
 	hashParams   auth.HashParams
+	hashSem      *semaphore.Weighted
 }
 
 // InviteLookup is the subset of TeamService that AuthService needs to
@@ -52,6 +60,13 @@ func NewAuthService(
 	verifs *repository.EmailVerificationRepo,
 	csrf *auth.CSRF,
 ) *AuthService {
+	concurrency := cfg.Auth.Argon2.HashConcurrency
+	if concurrency < 1 {
+		// config.validate enforces >= 1, but guard against tests or
+		// future callers that build a Config by hand without going
+		// through Load.
+		concurrency = 1
+	}
 	return &AuthService{
 		cfg:      cfg,
 		logger:   logger,
@@ -68,7 +83,59 @@ func NewAuthService(
 			SaltLen:     cfg.Auth.Argon2.SaltLen,
 			KeyLen:      cfg.Auth.Argon2.KeyLen,
 		},
+		hashSem: semaphore.NewWeighted(int64(concurrency)),
 	}
+}
+
+// hashPassword wraps auth.HashPassword in the semaphore so concurrent
+// signups cannot oversubscribe argon2id memory. Returns ctx.Err() if the
+// caller is cancelled while waiting for a slot.
+func (s *AuthService) hashPassword(ctx context.Context, password string) (string, error) {
+	if err := s.hashSem.Acquire(ctx, 1); err != nil {
+		return "", err
+	}
+	defer s.hashSem.Release(1)
+	return auth.HashPassword(password, s.hashParams)
+}
+
+// verifyPassword wraps auth.VerifyPassword in the semaphore. The dummy
+// verify in Login (used to equalize timing for unknown emails) also
+// passes through this gate so an attacker spraying unknown emails
+// cannot bypass the cap.
+func (s *AuthService) verifyPassword(ctx context.Context, password, encoded string) (bool, error) {
+	if err := s.hashSem.Acquire(ctx, 1); err != nil {
+		return false, err
+	}
+	defer s.hashSem.Release(1)
+	return auth.VerifyPassword(password, encoded)
+}
+
+// dummyVerifyForTiming runs argon2 against auth.DummyHash to keep the
+// "unknown email" / "OAuth-only account" / "malformed email" branches
+// indistinguishable, by latency, from the real verify path.
+//
+// Two important rules for callers:
+//
+//  1. Surface ctx.Canceled / ctx.DeadlineExceeded — they mean the
+//     request blocked past its deadline while queued on the hash
+//     semaphore. The real-password branch in Login propagates the
+//     same error, so the dummy branches MUST do the same; otherwise
+//     a timeout flood looks like ErrInvalidCredentials on unknown
+//     emails but like a ctx error on real ones, which (a) breaks the
+//     timing-equalisation contract the dummy hash exists for and
+//     (b) lies to the caller about what actually happened.
+//
+//  2. Swallow any other VerifyPassword error (only possible if
+//     auth.DummyHash were ever malformed — it is a const today).
+//     The dummy result is never compared, so a non-ctx failure must
+//     not leak as a 500 from a path whose whole purpose is to look
+//     boring.
+func (s *AuthService) dummyVerifyForTiming(ctx context.Context, password string) error {
+	_, err := s.verifyPassword(ctx, password, auth.DummyHash)
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return nil
 }
 
 // SetInviteLookup wires the invite validator after construction. It is
@@ -113,8 +180,11 @@ func (s *AuthService) Signup(ctx context.Context, in SignupInput) (*SignupResult
 		return nil, ErrInvalidInput
 	}
 
-	passwordHash, err := auth.HashPassword(in.Password, s.hashParams)
+	passwordHash, err := s.hashPassword(ctx, in.Password)
 	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("hash password: %w", err)
 	}
 
@@ -227,28 +297,45 @@ func (s *AuthService) Login(ctx context.Context, in LoginInput) (*LoginResult, e
 	email, err := normalizeEmail(in.Email)
 	if err != nil {
 		// Still run argon2 against the dummy hash so timing matches the
-		// happy path. Ignore the result.
-		_, _ = auth.VerifyPassword(in.Password, auth.DummyHash)
+		// happy path. Goes through the semaphore so attackers cannot
+		// bypass the cap by spraying invalid emails. Ctx errors from
+		// the semaphore are propagated so this branch behaves like the
+		// real-password branch under timeout pressure — see
+		// dummyVerifyForTiming docstring.
+		if cerr := s.dummyVerifyForTiming(ctx, in.Password); cerr != nil {
+			return nil, cerr
+		}
 		return nil, ErrInvalidCredentials
 	}
 
 	user, err := s.users.GetUserByEmail(ctx, s.pool, email)
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
-			_, _ = auth.VerifyPassword(in.Password, auth.DummyHash)
+			if cerr := s.dummyVerifyForTiming(ctx, in.Password); cerr != nil {
+				return nil, cerr
+			}
 			return nil, ErrInvalidCredentials
 		}
 		return nil, fmt.Errorf("lookup user: %w", err)
 	}
 
 	if user.PasswordHash == nil {
-		// Password-less account (OAuth-only). Don't reveal that — just fail
-		// with the generic error and burn cycles on the dummy hash.
-		_, _ = auth.VerifyPassword(in.Password, auth.DummyHash)
+		// Password-less account (OAuth-only). Don't reveal that — just
+		// fail with the generic error and burn cycles on the dummy
+		// hash. Same ctx-propagation rule as above.
+		if cerr := s.dummyVerifyForTiming(ctx, in.Password); cerr != nil {
+			return nil, cerr
+		}
 		return nil, ErrInvalidCredentials
 	}
-	ok, err := auth.VerifyPassword(in.Password, *user.PasswordHash)
-	if err != nil || !ok {
+	ok, err := s.verifyPassword(ctx, in.Password, *user.PasswordHash)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, err
+		}
+		return nil, ErrInvalidCredentials
+	}
+	if !ok {
 		return nil, ErrInvalidCredentials
 	}
 
