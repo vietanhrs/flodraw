@@ -589,15 +589,15 @@ func frameTypeLabel(msg ClientMessage, frameErr error) string {
 
 // handleJoin completes the join handshake in two phases:
 //
-//   Phase A (no lock): GetState plus the bulk of ListUpdatesAfter
-//                      pagination runs WITHOUT historyMu, so concurrent
-//                      doc-update broadcasts to other peers can proceed
-//                      while a slow joiner is loading history.
-//   Phase B (lock):    re-acquire historyMu, drain any updates that
-//                      arrived after Phase A's last read, then enqueue
-//                      the presence-list, markJoined, and broadcast our
-//                      arrival. The lock window is small — just one
-//                      catch-up SELECT plus the bookkeeping.
+//	Phase A (no lock): GetState plus the bulk of ListUpdatesAfter
+//	                   pagination runs WITHOUT historyMu, so concurrent
+//	                   doc-update broadcasts to other peers can proceed
+//	                   while a slow joiner is loading history.
+//	Phase B (lock):    re-acquire historyMu, drain any updates that
+//	                   arrived after Phase A's last read, then enqueue
+//	                   the presence-list, markJoined, and broadcast our
+//	                   arrival. The lock window is small — just one
+//	                   catch-up SELECT plus the bookkeeping.
 //
 // Correctness invariant: every update with id > snapshot.stateVersion
 // must reach the joiner's sendCh exactly once and in id-ascending order.

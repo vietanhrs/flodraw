@@ -29,7 +29,7 @@ type cooperativeCollaborationRepo struct {
 	mu      sync.Mutex
 	updates []repository.CollaborationUpdate
 
-	listCalls       atomic.Int32
+	listCalls        atomic.Int32
 	firstListEntered chan struct{}
 	releaseFirstList chan struct{}
 
