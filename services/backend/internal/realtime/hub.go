@@ -13,7 +13,6 @@ import (
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/time/rate"
 
 	"github.com/vietanhrs/flodraw/services/backend/internal/repository"
@@ -65,7 +64,11 @@ var (
 // Hub does NOT own auth/CSRF/Origin — those are enforced before Serve is
 // reached. See server.handleCollaboration.
 type Hub struct {
-	pool   *pgxpool.Pool
+	// pool is held as repository.DBExecutor (a Querier that can also
+	// Begin) rather than *pgxpool.Pool so unit tests can inject a fake
+	// without standing up a real pool. *pgxpool.Pool satisfies the
+	// interface, so production wiring is unchanged.
+	pool   repository.DBExecutor
 	repo   collaborationRepository
 	pages  pageProjectionRepository
 	logger *slog.Logger
@@ -95,8 +98,12 @@ type Hub struct {
 
 // NewHub builds a Hub with the given persistence layer. authorize may be
 // nil to disable periodic re-authorization (useful in tests).
+//
+// pool is typed as repository.DBExecutor; in production *pgxpool.Pool
+// satisfies it, in tests a fake (or nil) is acceptable as long as code
+// paths that require Begin are not exercised.
 func NewHub(
-	pool *pgxpool.Pool,
+	pool repository.DBExecutor,
 	repo *repository.PageCollaborationRepo,
 	pages *repository.PageRepo,
 	logger *slog.Logger,

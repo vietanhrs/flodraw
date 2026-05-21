@@ -1,9 +1,11 @@
 package realtime
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"sync"
 	"time"
@@ -63,6 +65,12 @@ type Conn struct {
 	sendCh chan ServerMessage
 
 	limiter *rate.Limiter
+
+	// readBuf is reused across every readNext call on this connection
+	// so a steady flood of doc-update frames does not allocate a fresh
+	// []byte for each frame body. Owned by the read goroutine only; no
+	// locking required.
+	readBuf bytes.Buffer
 
 	closeOnce sync.Once
 	closed    chan struct{}
@@ -231,9 +239,15 @@ func (c *Conn) drainWithGrace(grace time.Duration) {
 }
 
 // readNext blocks until the next text frame is received and decoded. It
-// returns io.EOF-style errors as ErrConnClosed so the caller can stop.
+// returns io.EOF-style errors as errConnClosed so the caller can stop.
+//
+// The frame body is streamed through c.readBuf, a per-connection buffer
+// reused across calls, so a long-lived edit session does not allocate a
+// fresh []byte for every doc-update. The buffer caps at the websocket
+// read limit (handler.go: maxInboundFrameBytes), bounding per-connection
+// memory.
 func (c *Conn) readNext(ctx context.Context) (ClientMessage, error) {
-	mt, data, err := c.ws.Read(ctx)
+	mt, r, err := c.ws.Reader(ctx)
 	if err != nil {
 		if isExpectedCloseError(err) {
 			return ClientMessage{}, errConnClosed
@@ -241,10 +255,22 @@ func (c *Conn) readNext(ctx context.Context) (ClientMessage, error) {
 		return ClientMessage{}, err
 	}
 	if mt != websocket.MessageText {
+		// Drain the frame so the connection state machine stays
+		// consistent before reporting it as invalid.
+		_, _ = io.Copy(io.Discard, r)
 		return ClientMessage{}, errInvalidFrame
 	}
+
+	c.readBuf.Reset()
+	if _, err := c.readBuf.ReadFrom(r); err != nil {
+		if isExpectedCloseError(err) {
+			return ClientMessage{}, errConnClosed
+		}
+		return ClientMessage{}, err
+	}
+
 	var msg ClientMessage
-	if err := json.Unmarshal(data, &msg); err != nil {
+	if err := json.Unmarshal(c.readBuf.Bytes(), &msg); err != nil {
 		return ClientMessage{}, errInvalidFrame
 	}
 	return msg, nil
