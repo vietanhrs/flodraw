@@ -142,15 +142,15 @@ Fallback for the first MVP:
 WebSocket auth and protocol:
 
 - Collaboration WebSocket uses the same opaque server session as REST. If the API host differs from the app host, the session cookie must be issued with `SameSite=None; Secure`, WebSocket upgrade requests must allow credentials from the app origin, and the backend must still authorize the page after upgrade.
-- Minimum client-to-server messages: `join` with page/client metadata, `awareness` for cursor/selection/user color, `doc-update` carrying the binary CRDT update, and `leave`.
-- Minimum server-to-client messages: `joined`, `presence-list`, `awareness`, `doc-update`, `error`, and `kicked`.
+- Minimum client-to-server messages: `join` with page/client metadata, `awareness` for cursor/selection/user color, `doc-update` carrying the binary CRDT update plus the current PageData projection when the client can provide it, and `leave`.
+- Minimum server-to-client messages: `joined`, `presence-list`, `awareness`, `doc-update`, `doc-ack`, `error`, and `kicked`.
 - Rate limits are required for login/signup attempts, invite and verification token endpoints, REST mutation bursts, WebSocket connection count per user/page, and WebSocket message throughput. Invite and verification tokens must be high entropy (at least 128 bits) and accept/decline/confirm endpoints should rate-limit per IP and per token prefix to reduce enumeration risk. Exact thresholds are implementation configuration, not part of this first contract.
 
 Snapshot lifecycle:
 
 - Realtime updates are appended to `page_collaboration_updates`.
 - The state row is created on first compaction and updated thereafter; `state_version` defaults to 0 so the first compaction picks up all updates.
-- A background compactor or the active room owner process applies updates where `page_collaboration_updates.id > page_collaboration_states.state_version`, writes a compacted CRDT state to `page_collaboration_states`, and stores the max applied update id as the new `state_version`. In the same transaction it projects the CRDT document back to canonical `PageData`, regenerates `pages.preview_html`, updates `pages.page_data`, sets `pages.updated_by` to the latest `page_collaboration_updates.user_id` in the compacted batch, and sets `pages.updated_at = GREATEST(pages.updated_at, latest_update.created_at)`. This keeps page list ordering and “updated by whom” aligned with realtime edits without allowing timestamps to move backward.
+- A background compactor or the active room owner process applies updates where `page_collaboration_updates.id > page_collaboration_states.state_version`, writes a compacted CRDT state to `page_collaboration_states`, and stores the max applied update id as the new `state_version`. In the same transaction it projects the CRDT document back to canonical `PageData`, regenerates or clears `pages.preview_html`, updates `pages.page_data`, sets `pages.updated_by` to the latest `page_collaboration_updates.user_id` in the compacted batch, and sets `pages.updated_at = GREATEST(pages.updated_at, latest_update.created_at)`. This keeps page list ordering and “updated by whom” aligned with realtime edits without allowing timestamps to move backward.
 - REST reads, page lists, and already-published public pages use `pages.page_data`/`pages.preview_html`, so this projection step prevents REST, public rendering, and WebSocket state from drifting indefinitely.
 
 ## Auth And Authorization

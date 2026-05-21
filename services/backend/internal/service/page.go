@@ -450,8 +450,8 @@ func (s *PageService) DuplicatePage(ctx context.Context, pageID uuid.UUID, in Du
 }
 
 // PublishPageInput holds the publish command. PageData is optional and is used
-// by the realtime editor to atomically project the latest local snapshot before
-// the publish version is recorded.
+// by the realtime editor to atomically append the matching CRDT update and
+// project the latest local snapshot before the publish version is recorded.
 type PublishPageInput struct {
 	Slug                *string
 	PageData            json.RawMessage

@@ -24,6 +24,7 @@ const (
 	MsgTypePresenceList = "presence-list"
 	MsgTypeError        = "error"
 	MsgTypeKicked       = "kicked"
+	MsgTypeDocAck       = "doc-ack"
 )
 
 // Error codes emitted in MsgTypeError envelopes. Stable so clients can
@@ -39,11 +40,14 @@ const (
 // ClientMessage is the union over messages a client may send. Optional
 // fields are filled in by message type; unknown types are rejected.
 type ClientMessage struct {
-	Type        string          `json:"type"`
-	DisplayName string          `json:"displayName,omitempty"`
-	Color       string          `json:"color,omitempty"`
-	Awareness   json.RawMessage `json:"awareness,omitempty"`
-	Update      string          `json:"update,omitempty"`
+	Type           string          `json:"type"`
+	DisplayName    string          `json:"displayName,omitempty"`
+	Color          string          `json:"color,omitempty"`
+	Awareness      json.RawMessage `json:"awareness,omitempty"`
+	Update         string          `json:"update,omitempty"`
+	ClientUpdateID string          `json:"clientUpdateId,omitempty"`
+	PageData       json.RawMessage `json:"pageData,omitempty"`
+	PreviewHTML    *string         `json:"previewHtml,omitempty"`
 }
 
 // Presence is one entry of the presence-list and is also the shape used to
@@ -60,17 +64,18 @@ type Presence struct {
 // ServerMessage is the union over messages the server may send. Fields are
 // omitempty so each envelope only carries the keys relevant to its type.
 type ServerMessage struct {
-	Type         string          `json:"type"`
-	ConnectionID string          `json:"connectionId,omitempty"`
-	UserID       string          `json:"userId,omitempty"`
-	DisplayName  string          `json:"displayName,omitempty"`
-	Role         string          `json:"role,omitempty"`
-	StateVersion *int64          `json:"stateVersion,omitempty"`
-	State        string          `json:"state,omitempty"`
-	Presences    []Presence      `json:"presences,omitempty"`
-	Awareness    json.RawMessage `json:"awareness,omitempty"`
-	Update       string          `json:"update,omitempty"`
-	UpdateID     *int64          `json:"updateId,omitempty"`
-	Code         string          `json:"code,omitempty"`
-	Message      string          `json:"message,omitempty"`
+	Type           string          `json:"type"`
+	ConnectionID   string          `json:"connectionId,omitempty"`
+	UserID         string          `json:"userId,omitempty"`
+	DisplayName    string          `json:"displayName,omitempty"`
+	Role           string          `json:"role,omitempty"`
+	StateVersion   *int64          `json:"stateVersion,omitempty"`
+	State          string          `json:"state,omitempty"`
+	Presences      []Presence      `json:"presences,omitempty"`
+	Awareness      json.RawMessage `json:"awareness,omitempty"`
+	Update         string          `json:"update,omitempty"`
+	UpdateID       *int64          `json:"updateId,omitempty"`
+	ClientUpdateID string          `json:"clientUpdateId,omitempty"`
+	Code           string          `json:"code,omitempty"`
+	Message        string          `json:"message,omitempty"`
 }

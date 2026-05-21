@@ -5,6 +5,7 @@ import {
   collaborationUrlForPage,
   decodeBase64,
   encodeBase64,
+  type ClientCollaborationMessage,
   type CollaborationPresence,
   type ServerCollaborationMessage,
 } from '@src/services/realtime'
@@ -17,6 +18,8 @@ interface UsePageCollaborationParams {
   page: PageData
   user: User
   onRemotePage: (page: PageData) => void
+  pageDataSnapshot?: (page: PageData) => Record<string, unknown>
+  previewHtmlSnapshot?: (page: PageData) => string
 }
 
 type CollaborationStatus = 'connecting' | 'connected' | 'offline' | 'error'
@@ -25,6 +28,15 @@ const docMapName = 'editor'
 const pageKey = 'page'
 const localOrigin = 'flodraw-local'
 const remoteOrigin = 'flodraw-remote'
+const publishSnapshotOrigin = 'flodraw-publish-snapshot'
+const ACK_TIMEOUT_MS = 5_000
+
+interface PendingAck {
+  promise: Promise<void>
+  resolve: () => void
+  reject: (error: Error) => void
+  timeoutId: number
+}
 
 const isPageData = (value: unknown): value is PageData =>
   typeof value === 'object' &&
@@ -45,6 +57,8 @@ export const usePageCollaboration = ({
   page,
   user,
   onRemotePage,
+  pageDataSnapshot,
+  previewHtmlSnapshot,
 }: UsePageCollaborationParams) => {
   const [status, setStatus] = useState<CollaborationStatus>('connecting')
   const [error, setError] = useState<string | null>(null)
@@ -55,6 +69,8 @@ export const usePageCollaboration = ({
   const latestPageRef = useRef(page)
   const applyingRemoteRef = useRef(false)
   const sentBootstrapRef = useRef(false)
+  const pendingAcksRef = useRef<Map<string, PendingAck>>(new Map())
+  const nextClientUpdateIdRef = useRef(0)
 
   const displayName = user.displayName || user.email
   const color = useMemo(() => userColor(user.id), [user.id])
@@ -63,13 +79,35 @@ export const usePageCollaboration = ({
     latestPageRef.current = page
   }, [page])
 
+  const clearPendingAck = useCallback((clientUpdateId: string) => {
+    const pending = pendingAcksRef.current.get(clientUpdateId)
+    if (!pending) return
+    window.clearTimeout(pending.timeoutId)
+    pending.resolve()
+    pendingAcksRef.current.delete(clientUpdateId)
+  }, [])
+
+  const rejectPendingAcks = useCallback((error: Error) => {
+    for (const [clientUpdateId, pending] of pendingAcksRef.current) {
+      window.clearTimeout(pending.timeoutId)
+      pending.reject(error)
+      pendingAcksRef.current.delete(clientUpdateId)
+    }
+  }, [])
+
+  const flushPendingUpdates = useCallback(async () => {
+    const pending = Array.from(pendingAcksRef.current.values())
+    if (pending.length === 0) return
+    await Promise.all(pending.map((ack) => ack.promise))
+  }, [])
+
   const encodeSnapshotUpdate = useCallback((snapshot: PageData) => {
     const currentDoc = docRef.current
     const doc = currentDoc ?? new Y.Doc()
     const map = doc.getMap<unknown>(docMapName)
     doc.transact(() => {
       map.set(pageKey, snapshot)
-    }, localOrigin)
+    }, publishSnapshotOrigin)
     const encoded = encodeBase64(Y.encodeStateAsUpdate(doc))
     if (!currentDoc) {
       doc.destroy()
@@ -113,9 +151,40 @@ export const usePageCollaboration = ({
     const sendDocUpdate = (update: Uint8Array, origin: unknown) => {
       if (origin !== localOrigin || !joinedRef.current) return
       if (socket.readyState !== WebSocket.OPEN) return
-      socket.send(
-        JSON.stringify({ type: 'doc-update', update: encodeBase64(update) }),
-      )
+      const clientUpdateId = `${pageId}:${Date.now().toString(36)}:${(
+        nextClientUpdateIdRef.current += 1
+      ).toString(36)}`
+      let resolveAck!: () => void
+      let rejectAck!: (error: Error) => void
+      const promise = new Promise<void>((resolve, reject) => {
+        resolveAck = resolve
+        rejectAck = reject
+      })
+      void promise.catch(() => undefined)
+      const timeoutId = window.setTimeout(() => {
+        rejectAck(new Error('Timed out waiting for collaboration update ack.'))
+      }, ACK_TIMEOUT_MS)
+      pendingAcksRef.current.set(clientUpdateId, {
+        promise,
+        resolve: resolveAck,
+        reject: rejectAck,
+        timeoutId,
+      })
+      const currentPage = latestPageRef.current
+      const payload: ClientCollaborationMessage = {
+        type: 'doc-update',
+        update: encodeBase64(update),
+        clientUpdateId,
+        pageData: pageDataSnapshot?.(currentPage),
+        previewHtml: previewHtmlSnapshot?.(currentPage),
+      }
+      try {
+        socket.send(JSON.stringify(payload))
+      } catch (error) {
+        window.clearTimeout(timeoutId)
+        pendingAcksRef.current.delete(clientUpdateId)
+        rejectAck(error instanceof Error ? error : new Error('Send failed.'))
+      }
     }
 
     const bootstrapIfNeeded = () => {
@@ -152,6 +221,11 @@ export const usePageCollaboration = ({
 
       if (message.type === 'doc-update' && message.update) {
         Y.applyUpdate(doc, decodeBase64(message.update), remoteOrigin)
+        return
+      }
+
+      if (message.type === 'doc-ack' && message.clientUpdateId) {
+        clearPendingAck(message.clientUpdateId)
         return
       }
 
@@ -192,10 +266,12 @@ export const usePageCollaboration = ({
 
     socket.addEventListener('close', () => {
       joinedRef.current = false
+      rejectPendingAcks(new Error('Collaboration connection closed.'))
       setStatus((current) => (current === 'error' ? current : 'offline'))
     })
 
     socket.addEventListener('error', () => {
+      rejectPendingAcks(new Error('Collaboration connection failed.'))
       setStatus('error')
       setError('Could not connect to realtime collaboration.')
     })
@@ -203,10 +279,21 @@ export const usePageCollaboration = ({
     return () => {
       doc.off('update', sendDocUpdate)
       map.unobserve(applyPageFromDoc)
+      rejectPendingAcks(new Error('Collaboration session ended.'))
       socket.close(1000, 'leaving page')
       doc.destroy()
     }
-  }, [color, displayName, enabled, onRemotePage, pageId])
+  }, [
+    clearPendingAck,
+    color,
+    displayName,
+    enabled,
+    onRemotePage,
+    pageDataSnapshot,
+    pageId,
+    previewHtmlSnapshot,
+    rejectPendingAcks,
+  ])
 
   useEffect(() => {
     if (!enabled || applyingRemoteRef.current || !joinedRef.current) return
@@ -225,5 +312,6 @@ export const usePageCollaboration = ({
     error,
     presences,
     encodeSnapshotUpdate,
+    flushPendingUpdates,
   }
 }

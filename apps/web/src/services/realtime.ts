@@ -11,6 +11,9 @@ export type ClientCollaborationMessage =
   | {
       type: 'doc-update'
       update: string
+      clientUpdateId?: string
+      pageData?: Record<string, unknown>
+      previewHtml?: string
     }
   | {
       type: 'leave'
@@ -31,6 +34,7 @@ export interface ServerCollaborationMessage {
     | 'presence-list'
     | 'awareness'
     | 'doc-update'
+    | 'doc-ack'
     | 'error'
     | 'kicked'
   connectionId?: string
@@ -43,6 +47,7 @@ export interface ServerCollaborationMessage {
   awareness?: unknown
   update?: string
   updateId?: number
+  clientUpdateId?: string
   code?: string
   message?: string
 }

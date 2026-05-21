@@ -78,6 +78,8 @@ const EditorShell = ({ pageRecord }: EditorShellProps) => {
     page,
     user: user ?? pageRecord.updatedBy,
     onRemotePage: handleRemotePage,
+    pageDataSnapshot: editorPageToBackendPageData,
+    previewHtmlSnapshot: buildHtml,
   })
 
   useEffect(() => {
@@ -136,6 +138,7 @@ const EditorShell = ({ pageRecord }: EditorShellProps) => {
         await updatePage(pageRecord.id, { title: page.title })
         lastSyncedTitleRef.current = page.title
       }
+      await collaboration.flushPendingUpdates()
       const collaborationUpdate = collaboration.encodeSnapshotUpdate(page)
       const next = await publishPage(pageRecord.id, {
         pageData: editorPageToBackendPageData(page),

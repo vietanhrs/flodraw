@@ -255,15 +255,15 @@ RETURNING ` + pageColumns
 }
 
 // ProjectPageSnapshot stores the canonical page_data projection produced by
-// publish after it has appended the matching CRDT update. Direct PATCH writes
-// are blocked once CRDT data exists, so publish needs this internal projection
-// path to snapshot the current editor content.
+// realtime collaboration or publish after the matching CRDT update has been
+// appended. previewHTML is assigned directly so a client that omits it clears
+// old rendered HTML and lets public rendering fall back to page_data.
 func (r *PageRepo) ProjectPageSnapshot(ctx context.Context, q Querier, id uuid.UUID, updatedBy uuid.UUID, pageData json.RawMessage, previewHTML *string) (Page, error) {
 	const sql = `
 UPDATE pages
 SET page_data = $2,
     page_data_version = page_data_version + 1,
-    preview_html = COALESCE($3, preview_html),
+    preview_html = $3,
     updated_by = $4,
     updated_at = now()
 WHERE id = $1 AND deleted_at IS NULL`

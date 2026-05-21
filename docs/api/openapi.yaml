@@ -1522,7 +1522,7 @@ components:
     PublishPageRequest:
       type: object
       additionalProperties: false
-      description: Optional slug plus the latest editor projection. Realtime editors must include pageData and a base64 Yjs collaborationUpdate together so publish appends the CRDT state and records the public snapshot in the same transaction instead of racing websocket projection.
+      description: Optional slug plus the latest editor projection. Realtime editors must include pageData and a base64 Yjs collaborationUpdate together so publish appends the CRDT state and records the public snapshot in the same transaction instead of racing websocket projection. Omitting previewHtml with pageData clears any previous rendered HTML so clients render from pageData instead of stale HTML.
       properties:
         slug:
           type: string

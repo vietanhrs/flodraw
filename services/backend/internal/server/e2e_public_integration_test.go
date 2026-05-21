@@ -133,6 +133,49 @@ func TestE2E_PublishPage_UsesRequestSnapshotImmediately(t *testing.T) {
 	is.Equal(crdtUpdate, replayedUpdate)
 }
 
+func TestE2E_PublishPage_PageDataWithoutPreviewClearsOldHTML(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+	must := require.New(t)
+
+	u := signupSession(t, h, "publish-clear-preview@example.com")
+	resp, body := h.do(t, u.client, http.MethodPost, "/v1/pages",
+		map[string]any{"teamId": u.teamID, "title": "Clear Preview"}, u.withCSRF())
+	must.Equal(http.StatusCreated, resp.StatusCode, body)
+	var created struct {
+		ID string `json:"id"`
+	}
+	must.NoError(json.Unmarshal(body, &created))
+
+	firstSnapshot := json.RawMessage(`{"backgroundColor":"#ffffff","paddingX":12,"paddingY":12,"rows":[{"id":"old-row"}]}`)
+	firstPreview := "<!doctype html><html><body>old preview html</body></html>"
+	resp, body = h.do(t, u.client, http.MethodPost, "/v1/pages/"+created.ID+"/publish", map[string]any{
+		"slug":                "clear-preview",
+		"pageData":            firstSnapshot,
+		"previewHtml":         firstPreview,
+		"collaborationUpdate": base64.StdEncoding.EncodeToString([]byte{0x01}),
+	}, u.withCSRF())
+	must.Equal(http.StatusOK, resp.StatusCode, body)
+
+	nextSnapshot := json.RawMessage(`{"backgroundColor":"#ffffff","paddingX":12,"paddingY":12,"rows":[{"id":"new-row"}]}`)
+	resp, body = h.do(t, u.client, http.MethodPost, "/v1/pages/"+created.ID+"/publish", map[string]any{
+		"pageData":            nextSnapshot,
+		"collaborationUpdate": base64.StdEncoding.EncodeToString([]byte{0x02}),
+	}, u.withCSRF())
+	must.Equal(http.StatusOK, resp.StatusCode, body)
+
+	resp, body = h.do(t, h.client(t), http.MethodGet, "/v1/public/pages/clear-preview", nil, nil)
+	must.Equal(http.StatusOK, resp.StatusCode, body)
+	var got struct {
+		PageData    json.RawMessage `json:"pageData"`
+		PreviewHTML *string         `json:"previewHtml"`
+	}
+	must.NoError(json.Unmarshal(body, &got))
+	is.Contains(string(got.PageData), "new-row")
+	is.NotContains(string(got.PageData), "old-row")
+	is.Nil(got.PreviewHTML)
+}
+
 func TestE2E_PublishPage_DecodesUnknownLengthBody(t *testing.T) {
 	h := newHarness(t)
 	is := assert.New(t)
