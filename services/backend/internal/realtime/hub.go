@@ -302,37 +302,58 @@ func (h *Hub) sweepIdleRooms() {
 }
 
 // joinOrCreateRoom attaches conn to the room for pageID, creating the
-// room lazily if needed. Returns the room (nil iff outcome != addOK) and
-// the addOutcome for the caller to render an error envelope.
+// room lazily if needed. Returns the room (nil iff outcome != addOK)
+// and the addOutcome for the caller to render an error envelope.
 //
-// Atomicity matters here: the previous two-step "get-or-create then
-// room.add" sequence left a window where a fresh room sat in h.rooms
-// with size() == 0 between creation and the first add. The idle-room
-// sweeper (sweepIdleRooms) and the onEmpty callback both treat
-// size() == 0 as "drop this room", so a sweep tick interleaved between
-// create and add would unregister a room that already had a connection
-// about to join. The next client for the same page would create a
-// fresh room and split presence — the original conn would never see
-// peer broadcasts again.
+// Atomicity matters here on BOTH branches:
 //
-// Fix: when creating a new room, pre-add the conn under h.mu BEFORE
-// publishing it into h.rooms. Other goroutines can only observe the
-// room once it already has size() >= 1, so the sweeper never sees a
-// zero-conn fresh room. The pre-add for a brand-new room is
-// uncontested (no other goroutine holds a pointer yet) and is
-// guaranteed to return addOK (size 0 < maxConns, empty conn map), but
-// we still check defensively in case a future Room invariant changes.
+//   - Create branch: between publishing a fresh room into h.rooms and
+//     running its first room.add(conn), the room briefly sits in the
+//     registry with size() == 0. The idle-room sweeper and the
+//     onEmpty callback both treat size() == 0 as "drop this room"; a
+//     sweep tick interleaved between publish and add would unregister
+//     a room that already had a connection on the way in. The next
+//     client for the same page would create a fresh room and split
+//     presence.
+//
+//   - Existing branch: between releasing h.mu after looking up the
+//     room and running room.add(conn), the LAST remaining conn could
+//     remove itself; that fires onEmpty, which then takes h.mu and
+//     deletes the entry from h.rooms because size() == 0 still holds
+//     (the joiner has not added yet). The joiner's room.add then
+//     succeeds on an orphan Room that nobody else can find — same
+//     split-presence bug as the create branch.
+//
+// Fix: hold h.mu for the WHOLE flow, including room.add. Under this
+// invariant:
+//
+//   - Other goroutines (sweep, IsRoomActive, Stats, onEmpty, future
+//     joiners) can only observe the room once it already has
+//     size() >= 1 after our add.
+//   - onEmpty's recheck (`if room.size() == 0`) is correct even
+//     against this path because by the time onEmpty gets h.mu, we have
+//     already incremented size.
+//   - Lock order h.mu → r.mu (from r.add taking r.mu inside) matches
+//     every other path (sweep, IsRoomActive, Stats), so no deadlock.
+//
+// The pre-add for a brand-new room is uncontested (no other goroutine
+// holds a pointer yet) and is guaranteed addOK in steady state; we
+// still check defensively in case a future Room invariant changes.
 func (h *Hub) joinOrCreateRoom(pageID uuid.UUID, conn *Conn) (*Room, addOutcome) {
 	h.mu.Lock()
+	defer h.mu.Unlock()
+
 	if r, ok := h.rooms[pageID]; ok {
-		h.mu.Unlock()
 		return r, r.add(conn)
 	}
+
 	r := newRoom(pageID, func() {
 		h.mu.Lock()
 		// Only drop the room if it is still empty under the write lock
 		// — between the unlock in Room.remove and re-acquiring here, a
-		// new joiner could have arrived.
+		// new joiner could have arrived (and now will arrive only
+		// AFTER this defer-driven path releases h.mu, because the
+		// joiner contends on the same h.mu).
 		if room, ok := h.rooms[pageID]; ok && room.size() == 0 {
 			delete(h.rooms, pageID)
 		}
@@ -343,14 +364,11 @@ func (h *Hub) joinOrCreateRoom(pageID uuid.UUID, conn *Conn) (*Room, addOutcome)
 	}
 	outcome := r.add(conn)
 	if outcome != addOK {
-		// Should be unreachable for a fresh room. Don't publish a
-		// half-baked entry; surface the outcome so Serve can close
-		// cleanly.
-		h.mu.Unlock()
+		// Unreachable for a fresh room. Don't publish a half-baked
+		// entry; surface the outcome so Serve can close cleanly.
 		return nil, outcome
 	}
 	h.rooms[pageID] = r
-	h.mu.Unlock()
 	return r, addOK
 }
 

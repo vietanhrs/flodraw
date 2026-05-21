@@ -57,11 +57,12 @@ func TestHubRun_StopsOnCtxCancel(t *testing.T) {
 	}
 }
 
-// TestHubJoinOrCreateRoom_AtomicAgainstSweep guards against the race
-// the audit caught: getOrCreateRoom used to publish a room into h.rooms
-// BEFORE the first room.add(conn) call. Between the two, the idle-room
-// sweeper saw size() == 0 and dropped the entry. The next joiner for
-// the same page would create a fresh room and broadcasts would split.
+// TestHubJoinOrCreateRoom_AtomicAgainstSweep guards against the
+// create-branch race: getOrCreateRoom used to publish a room into
+// h.rooms BEFORE the first room.add(conn) call. Between the two, the
+// idle-room sweeper saw size() == 0 and dropped the entry. The next
+// joiner for the same page would create a fresh room and broadcasts
+// would split.
 //
 // The fix is in joinOrCreateRoom — pre-add the conn under h.mu before
 // inserting into h.rooms. The test races a sweeper goroutine against
@@ -123,4 +124,76 @@ func TestHubJoinOrCreateRoom_AtomicAgainstSweep(t *testing.T) {
 
 	close(stop)
 	sweepWG.Wait()
+}
+
+// TestHubJoinOrCreateRoom_AtomicAgainstLastLeave guards the
+// existing-branch counterpart: when the LAST conn in a room leaves it
+// fires onEmpty, which takes h.mu and deletes the entry on size==0. If
+// joinOrCreateRoom released h.mu before its r.add, the joiner could
+// look up the room, drop h.mu, and then race onEmpty to it — onEmpty
+// wins, deletes the entry, joiner's add then runs on an orphan Room.
+// The next client for the same page would create a fresh room and
+// split presence.
+//
+// The fix is to hold h.mu through r.add. The test simulates the race
+// directly: for each iteration, seed a room with one conn, then run
+// (seed.leave) and (joiner.join) concurrently and assert the
+// joiner's returned room is in the registry — never orphaned.
+func TestHubJoinOrCreateRoom_AtomicAgainstLastLeave(t *testing.T) {
+	t.Parallel()
+
+	h := &Hub{
+		rooms:           map[uuid.UUID]*Room{},
+		maxConnsPerRoom: defaultMaxConnsPerRoom,
+	}
+
+	const iterations = 2000
+	for i := 0; i < iterations; i++ {
+		pageID := uuid.New()
+
+		// Seed the room with one conn so we hit the existing branch.
+		seed := testConn("Seed", "editor")
+		_, outcome := h.joinOrCreateRoom(pageID, seed)
+		require.Equal(t, addOK, outcome, "iter %d: seed join failed", i)
+
+		// Race: seed leaves (last conn, triggers onEmpty → delete)
+		// while a joiner enters joinOrCreateRoom for the same page.
+		joiner := testConn("J", "editor")
+		var (
+			joinedRoom  *Room
+			joinOutcome addOutcome
+			wg          sync.WaitGroup
+		)
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			h.mu.RLock()
+			seeded := h.rooms[pageID]
+			h.mu.RUnlock()
+			if seeded != nil {
+				seeded.remove(seed)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			joinedRoom, joinOutcome = h.joinOrCreateRoom(pageID, joiner)
+		}()
+		wg.Wait()
+
+		require.Equal(t, addOK, joinOutcome, "iter %d: joiner outcome", i)
+		require.NotNil(t, joinedRoom, "iter %d: joiner did not get a room", i)
+
+		// Whatever the interleaving, the room the joiner ended up in
+		// MUST be the one in the registry — never an orphan.
+		h.mu.RLock()
+		registered, ok := h.rooms[pageID]
+		h.mu.RUnlock()
+		require.True(t, ok, "iter %d: joiner's room is not registered (orphaned)", i)
+		require.Same(t, joinedRoom, registered,
+			"iter %d: registry holds a different Room than joinOrCreateRoom returned — split presence bug", i)
+		require.GreaterOrEqual(t, joinedRoom.size(), 1, "iter %d: registered room has zero conns", i)
+
+		// Cleanup so the next iteration starts from a known state.
+		joinedRoom.remove(joiner)
+	}
 }
