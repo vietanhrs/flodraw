@@ -8,11 +8,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// recordingObserver captures every frame type observed. Safe for
-// concurrent use so it can be plugged into the hub's read loop.
+// recordingObserver captures every frame type observed and counts
+// abandoned writes. Safe for concurrent use so it can be plugged into
+// the hub's read loop.
 type recordingObserver struct {
-	mu     sync.Mutex
-	frames []string
+	mu         sync.Mutex
+	frames     []string
+	abandonedN int
 }
 
 func (o *recordingObserver) ObserveFrame(t string) {
@@ -21,12 +23,24 @@ func (o *recordingObserver) ObserveFrame(t string) {
 	o.frames = append(o.frames, t)
 }
 
+func (o *recordingObserver) ObserveAbandonedWrite() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.abandonedN++
+}
+
 func (o *recordingObserver) snapshot() []string {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	out := make([]string, len(o.frames))
 	copy(out, o.frames)
 	return out
+}
+
+func (o *recordingObserver) abandonedCount() int {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.abandonedN
 }
 
 // TestFrameTypeLabel covers the pure classifier the read loop uses to
@@ -74,4 +88,18 @@ func TestHubObserveFrame_ForwardsToObserver(t *testing.T) {
 	h.observeFrame("invalid")
 
 	require.Equal(t, []string{"doc-update", "awareness", "invalid"}, o.snapshot())
+}
+
+// TestHubObserveAbandonedWrite_NilSafeAndForwards locks down the C6
+// counter wiring: nil-safe when no observer is set, forwards to the
+// observer once wired.
+func TestHubObserveAbandonedWrite_NilSafeAndForwards(t *testing.T) {
+	h := &Hub{}
+	require.NotPanics(t, func() { h.observeAbandonedWrite() })
+
+	o := &recordingObserver{}
+	h.SetFrameObserver(o)
+	h.observeAbandonedWrite()
+	h.observeAbandonedWrite()
+	require.Equal(t, 2, o.abandonedCount())
 }

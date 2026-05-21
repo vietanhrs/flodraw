@@ -34,30 +34,22 @@ const (
 	defaultMsgBurst      = 60
 )
 
-// Conn is a single client websocket attached to a Room. It owns the read
-// loop on the caller goroutine and a write goroutine that drains sendCh.
+// Conn is a single client websocket attached to a Room.
+//
+// Conn holds ONLY immutable identity / I/O plumbing. Per-connection
+// mutable presence state (joined, displayName, color, awareness) lives in
+// Room.state and is reachable only through Room helpers — that way it is
+// structurally impossible for a new method on *Conn to read or write
+// those fields without going through the room lock. See connState in
+// room.go.
 //
 // Field synchronization:
-//   - id, user, role, ws, logger, sendCh, closeOnce, closed, limiter are
-//     immutable or self-synchronizing after newConn.
-//   - joined, displayName, color, awareness are mutable; all access (read
-//     and write) MUST be protected by the owning Room's mu, with one
-//     exception: writes by the connection's own read goroutine in
-//     handleJoin/handleAwareness happen under Room.mu via the
-//     Room.markJoined / Room.setClientMetadata / Room.setAwareness
-//     helpers; the same goroutine may then read those fields without
-//     re-locking (no race with itself).
+//   - id, user, role, ws, logger, sendCh, closeOnce, closed, limiter,
+//     readBuf are immutable / self-synchronizing / owned-by-read-goroutine.
 type Conn struct {
 	id   string
 	user repository.User
 	role string
-
-	// joined is set after MsgTypeJoin catch-up frames have been enqueued.
-	// doc-update and awareness messages received before then are rejected.
-	joined      bool
-	displayName string
-	color       string
-	awareness   json.RawMessage
 
 	ws     *websocket.Conn
 	logger *slog.Logger
@@ -105,39 +97,6 @@ func (c *Conn) UserID() uuid.UUID { return c.user.ID }
 // Role returns the team role (owner|editor). Viewers cannot collaborate, so
 // they never reach this type.
 func (c *Conn) Role() string { return c.role }
-
-// Presence projects this connection into a Presence row for broadcast.
-//
-// Reads c.displayName / c.color / c.awareness — callers MUST hold the
-// owning Room's mu, OR be the connection's own read goroutine reading
-// fields that goroutine itself wrote.
-func (c *Conn) Presence() Presence {
-	return Presence{
-		ConnectionID: c.id,
-		UserID:       c.user.ID.String(),
-		DisplayName:  c.effectiveDisplayName(),
-		Color:        c.color,
-		Role:         c.role,
-		Awareness:    c.awareness,
-	}
-}
-
-// effectiveDisplayName returns the client-supplied displayName when set,
-// otherwise the canonical name from the user's account.
-//
-// Trust note: c.displayName is client-supplied during MsgTypeJoin and is
-// NOT validated for impersonation. The server forwards it as part of the
-// presence frame alongside c.user.ID (server-authoritative). Receiving
-// clients MUST render the (userId, displayName) pair together; the userId
-// is the source of truth for identity.
-//
-// Same locking contract as Presence.
-func (c *Conn) effectiveDisplayName() string {
-	if c.displayName != "" {
-		return c.displayName
-	}
-	return c.user.DisplayName
-}
 
 // enqueue sends msg to this connection's write loop. If the buffer is full
 // the connection is closed with a server-busy status; this prevents one

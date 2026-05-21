@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,12 +21,23 @@ import (
 // verification. Email delivery itself is stubbed: Send returns the raw token
 // so dev/test can confirm; production wires a mailer in a later step.
 type EmailVerificationService struct {
-	cfg            *config.Config
-	logger         *slog.Logger
-	pool           *pgxpool.Pool
-	users          *repository.UserRepo
-	verifs         *repository.EmailVerificationRepo
-	inviteAcceptor InviteAcceptor
+	cfg    *config.Config
+	logger *slog.Logger
+	pool   *pgxpool.Pool
+	users  *repository.UserRepo
+	verifs *repository.EmailVerificationRepo
+	// inviteAcceptor is wired by SetInviteAcceptor to break the
+	// EmailVerificationService ↔ TeamService cycle. Held atomically so
+	// the setter and the per-request Confirm reads are correctly
+	// synchronised; when unset, Confirm just logs and discards the
+	// stored invite claim.
+	inviteAcceptor atomic.Pointer[inviteAcceptorHolder]
+}
+
+// inviteAcceptorHolder boxes the interface so atomic.Pointer can hold
+// arbitrary InviteAcceptor implementations.
+type inviteAcceptorHolder struct {
+	v InviteAcceptor
 }
 
 // InviteAcceptor is the subset of TeamService used to auto-accept the
@@ -51,7 +63,24 @@ func NewEmailVerificationService(
 // behavior). When set, the claim is auto-accepted on successful
 // verification; per design L187 a failed acceptance does not roll back
 // the verification.
-func (s *EmailVerificationService) SetInviteAcceptor(a InviteAcceptor) { s.inviteAcceptor = a }
+//
+// Stored atomically so it is safe to call before or after the service
+// is handling requests.
+func (s *EmailVerificationService) SetInviteAcceptor(a InviteAcceptor) {
+	if a == nil {
+		s.inviteAcceptor.Store(nil)
+		return
+	}
+	s.inviteAcceptor.Store(&inviteAcceptorHolder{v: a})
+}
+
+// inviteAcceptorOrNil returns the wired acceptor, or nil if none is set.
+func (s *EmailVerificationService) inviteAcceptorOrNil() InviteAcceptor {
+	if h := s.inviteAcceptor.Load(); h != nil {
+		return h.v
+	}
+	return nil
+}
 
 // Send creates a fresh verification token for the user's current email.
 // No-op if the user is already verified (caller returns 202 anyway).
@@ -125,7 +154,7 @@ func (s *EmailVerificationService) Confirm(ctx context.Context, rawToken string)
 		if err := s.users.MarkEmailVerified(ctx, tx, tok.UserID, now); err != nil && !errors.Is(err, repository.ErrNotFound) {
 			return fmt.Errorf("mark email verified: %w", err)
 		}
-		if tok.PendingInviteTokenHash != nil && s.inviteAcceptor != nil {
+		if acceptor := s.inviteAcceptorOrNil(); tok.PendingInviteTokenHash != nil && acceptor != nil {
 			// Per design L187, verification must succeed even if
 			// the stored invite claim can no longer be accepted.
 			// Use a subtransaction so an unexpected SQL fault in
@@ -135,7 +164,7 @@ func (s *EmailVerificationService) Confirm(ctx context.Context, rawToken string)
 			if berr != nil {
 				s.logInviteClaimDiscarded(ctx, tok.UserID, berr)
 			} else {
-				_, ierr := s.inviteAcceptor.AcceptInviteByHash(ctx, sub, *tok.PendingInviteTokenHash, tok.UserID, now)
+				_, ierr := acceptor.AcceptInviteByHash(ctx, sub, *tok.PendingInviteTokenHash, tok.UserID, now)
 				if ierr != nil {
 					_ = sub.Rollback(ctx)
 					s.logInviteClaimDiscarded(ctx, tok.UserID, ierr)

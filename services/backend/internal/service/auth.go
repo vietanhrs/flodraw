@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/mail"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,17 +30,29 @@ import (
 // callers block on Acquire bounded by the request ctx and bail out
 // cleanly if the timeout fires.
 type AuthService struct {
-	cfg          *config.Config
-	logger       *slog.Logger
-	pool         *pgxpool.Pool
-	users        *repository.UserRepo
-	teams        *repository.TeamRepo
-	sessions     *repository.SessionRepo
-	verifs       *repository.EmailVerificationRepo
-	inviteLookup InviteLookup
+	cfg      *config.Config
+	logger   *slog.Logger
+	pool     *pgxpool.Pool
+	users    *repository.UserRepo
+	teams    *repository.TeamRepo
+	sessions *repository.SessionRepo
+	verifs   *repository.EmailVerificationRepo
+	// inviteLookup is wired by SetInviteLookup after construction to
+	// break the AuthService ↔ TeamService cycle. Stored atomically so
+	// the publish from setup-time main and the loads from request-time
+	// goroutines are correctly synchronised; before the setter fires,
+	// the holder is nil and Signup ignores any invite claim.
+	inviteLookup atomic.Pointer[inviteLookupHolder]
 	csrf         *auth.CSRF
 	hashParams   auth.HashParams
 	hashSem      *semaphore.Weighted
+}
+
+// inviteLookupHolder boxes the interface so atomic.Pointer can publish
+// arbitrary InviteLookup implementations without atomic.Value's type
+// stability constraint.
+type inviteLookupHolder struct {
+	v InviteLookup
 }
 
 // InviteLookup is the subset of TeamService that AuthService needs to
@@ -142,7 +155,25 @@ func (s *AuthService) dummyVerifyForTiming(ctx context.Context, password string)
 // optional: when nil, signup ignores the inviteToken claim (the same
 // behavior as the original implementation). Step 9 wires the team service
 // here so signup rejects bad invite claims with the documented 400 codes.
-func (s *AuthService) SetInviteLookup(lookup InviteLookup) { s.inviteLookup = lookup }
+//
+// Stored atomically so it is safe to call from any goroutine before or
+// after the service is handling requests.
+func (s *AuthService) SetInviteLookup(lookup InviteLookup) {
+	if lookup == nil {
+		s.inviteLookup.Store(nil)
+		return
+	}
+	s.inviteLookup.Store(&inviteLookupHolder{v: lookup})
+}
+
+// inviteLookupOrNil returns the wired InviteLookup, or nil if none has
+// been wired yet (Signup treats nil as "skip invite validation").
+func (s *AuthService) inviteLookupOrNil() InviteLookup {
+	if h := s.inviteLookup.Load(); h != nil {
+		return h.v
+	}
+	return nil
+}
 
 // SignupInput is the input to Signup. InviteToken is optional; for step 6 it
 // is hashed and stored on the verification token row, but invite acceptance
@@ -204,8 +235,8 @@ func (s *AuthService) Signup(ctx context.Context, in SignupInput) (*SignupResult
 		// signup email — before any user row is written. The hashed
 		// claim is stored on the verification token row so the
 		// confirm step (after email verification) can auto-accept.
-		if s.inviteLookup != nil {
-			if _, err := s.inviteLookup.ValidateInviteForSignup(ctx, *in.InviteToken, email); err != nil {
+		if lookup := s.inviteLookupOrNil(); lookup != nil {
+			if _, err := lookup.ValidateInviteForSignup(ctx, *in.InviteToken, email); err != nil {
 				return nil, err
 			}
 		}

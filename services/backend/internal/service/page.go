@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -56,6 +57,13 @@ type PageAccess struct {
 	Role   string
 }
 
+// realtimeProbeHolder boxes the RealtimeProbe interface so atomic.Pointer
+// can publish swaps without the type-stability constraint of atomic.Value.
+// Same pattern as realtime.frameObserverHolder.
+type realtimeProbeHolder struct {
+	p RealtimeProbe
+}
+
 // PageService owns page use cases: create/list/get/update/delete/duplicate,
 // publish/unpublish, and folder linkage. Authorization is enforced at every
 // entry point against team_members.
@@ -71,7 +79,12 @@ type PageService struct {
 	users         *repository.UserRepo
 	teams         *repository.TeamRepo
 	collaboration *repository.PageCollaborationRepo
-	realtime      RealtimeProbe
+	// realtime is the realtime-room probe wired in via SetRealtimeProbe.
+	// Held as an atomic.Pointer so the cycle-breaking late binding from
+	// the DI graph is runtime-safe even if a setter ever fires after the
+	// service is already handling requests. UpdatePage reads it on every
+	// pageData PATCH; the load is lock-free.
+	realtime atomic.Pointer[realtimeProbeHolder]
 }
 
 // NewPageService wires deps. collaboration may be nil during early bring-up
@@ -91,24 +104,34 @@ func NewPageService(
 	teams *repository.TeamRepo,
 	collaboration *repository.PageCollaborationRepo,
 ) *PageService {
-	return &PageService{
+	s := &PageService{
 		cfg: cfg, logger: logger, pool: pool,
 		pages: pages, folders: folders, pageVersions: pageVersions,
 		publishEvents: publishEvents, templates: templates, users: users, teams: teams,
 		collaboration: collaboration,
-		realtime:      noRealtime{},
 	}
+	// Seed the probe with the no-op so callers never have to nil-check.
+	// SetRealtimeProbe replaces this once the hub exists.
+	s.realtime.Store(&realtimeProbeHolder{p: noRealtime{}})
+	return s
 }
 
 // SetRealtimeProbe installs the realtime hub so PATCH pageData can return
-// 409 when a room is currently live for the page. Called once at startup
-// after the hub is constructed.
+// 409 when a room is currently live for the page. Safe to call before or
+// after the service is serving requests — the probe is stored atomically,
+// and a nil argument falls back to the no-op so the field is never nil.
 func (s *PageService) SetRealtimeProbe(p RealtimeProbe) {
 	if p == nil {
-		s.realtime = noRealtime{}
+		s.realtime.Store(&realtimeProbeHolder{p: noRealtime{}})
 		return
 	}
-	s.realtime = p
+	s.realtime.Store(&realtimeProbeHolder{p: p})
+}
+
+// realtimeProbe loads the active probe. Always non-nil thanks to the
+// noRealtime{} seed in NewPageService.
+func (s *PageService) realtimeProbe() RealtimeProbe {
+	return s.realtime.Load().p
 }
 
 // ResolvePageAccess loads a page, ensures it is active, and returns the
@@ -343,9 +366,10 @@ func (s *PageService) UpdatePage(ctx context.Context, pageID uuid.UUID, in Updat
 		// Per docs/technical-design.md L140: once a page has an active
 		// CRDT room or persisted CRDT state, direct PATCH pageData must
 		// return 409. Title-only patches still pass through.
-		// s.realtime is never nil — the constructor and SetRealtimeProbe
-		// both fall back to noRealtime{}.
-		if s.realtime.IsRoomActive(pageID) {
+		// realtimeProbe() is never nil — the constructor seeds the
+		// atomic with noRealtime{} and SetRealtimeProbe falls back to
+		// the same on nil input.
+		if s.realtimeProbe().IsRoomActive(pageID) {
 			return nil, ErrPageHasCRDTState
 		}
 		if s.collaboration != nil {
@@ -363,6 +387,22 @@ func (s *PageService) UpdatePage(ctx context.Context, pageID uuid.UUID, in Updat
 
 	var updated repository.Page
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// When pageData is being written we will also append a row
+		// to page_versions using MAX(version_number)+1. Two concurrent
+		// PATCHes that both compute the same MAX would race the
+		// (page_id, version_number) unique constraint and one would
+		// surface as a 500. Take a row-level lock on the page first —
+		// same pattern PublishPage uses — so callers serialise on the
+		// version-number allocation. Title-only patches skip the lock
+		// since UPDATE on the pages row already serialises itself.
+		if hasData {
+			if _, err := s.pages.LockPageByID(ctx, tx, pageID); err != nil {
+				if errors.Is(err, repository.ErrNotFound) {
+					return ErrPageNotFound
+				}
+				return err
+			}
+		}
 		p, err := s.pages.UpdatePage(ctx, tx, pageID, repository.UpdatePageInput{
 			Title:           updateTitle,
 			PageData:        in.PageData,

@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,47 +18,86 @@ import (
 	"github.com/vietanhrs/flodraw/services/backend/internal/repository"
 )
 
-type blockingCollaborationRepo struct {
-	listEntered  chan struct{}
-	releaseList  chan struct{}
-	appendCalled chan struct{}
+// cooperativeCollaborationRepo simulates a CRDT update log that supports
+// the new Phase-A / Phase-B handleJoin contract: the first
+// ListUpdatesAfter call (Phase A) blocks on releaseList so the test can
+// wedge a concurrent doc-update between Phase A and Phase B. Subsequent
+// ListUpdatesAfter calls (Phase B catch-up + any further pagination)
+// return synchronously over the in-memory updates slice, so the joiner
+// actually sees rows appended during Phase A.
+type cooperativeCollaborationRepo struct {
+	mu      sync.Mutex
+	updates []repository.CollaborationUpdate
+
+	listCalls       atomic.Int32
+	firstListEntered chan struct{}
+	releaseFirstList chan struct{}
+
 	appendOnce   sync.Once
+	appendCalled chan struct{}
 }
 
-func newBlockingCollaborationRepo() *blockingCollaborationRepo {
-	return &blockingCollaborationRepo{
-		listEntered:  make(chan struct{}),
-		releaseList:  make(chan struct{}),
-		appendCalled: make(chan struct{}),
+func newCooperativeCollaborationRepo() *cooperativeCollaborationRepo {
+	return &cooperativeCollaborationRepo{
+		firstListEntered: make(chan struct{}),
+		releaseFirstList: make(chan struct{}),
+		appendCalled:     make(chan struct{}),
 	}
 }
 
-func (r *blockingCollaborationRepo) GetState(context.Context, repository.Querier, uuid.UUID) (repository.CollaborationState, error) {
+func (r *cooperativeCollaborationRepo) GetState(context.Context, repository.Querier, uuid.UUID) (repository.CollaborationState, error) {
 	return repository.CollaborationState{}, repository.ErrNotFound
 }
 
-func (r *blockingCollaborationRepo) ListUpdatesAfter(context.Context, repository.Querier, uuid.UUID, int64) ([]repository.CollaborationUpdate, error) {
-	close(r.listEntered)
-	<-r.releaseList
-	return nil, nil
+func (r *cooperativeCollaborationRepo) ListUpdatesAfter(_ context.Context, _ repository.Querier, _ uuid.UUID, minID int64, limit int) ([]repository.CollaborationUpdate, error) {
+	if r.listCalls.Add(1) == 1 {
+		close(r.firstListEntered)
+		<-r.releaseFirstList
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]repository.CollaborationUpdate, 0)
+	for _, u := range r.updates {
+		if u.ID > minID {
+			out = append(out, u)
+			if len(out) >= limit {
+				break
+			}
+		}
+	}
+	return out, nil
 }
 
-func (r *blockingCollaborationRepo) AppendUpdate(_ context.Context, _ repository.Querier, pageID, userID uuid.UUID, provider string, data []byte) (repository.CollaborationUpdate, error) {
-	r.appendOnce.Do(func() { close(r.appendCalled) })
-	return repository.CollaborationUpdate{
-		ID:         1,
+func (r *cooperativeCollaborationRepo) AppendUpdate(_ context.Context, _ repository.Querier, pageID, userID uuid.UUID, provider string, data []byte) (repository.CollaborationUpdate, error) {
+	r.mu.Lock()
+	id := int64(len(r.updates)) + 1
+	u := repository.CollaborationUpdate{
+		ID:         id,
 		PageID:     pageID,
 		UserID:     userID,
 		Provider:   provider,
 		UpdateData: data,
-	}, nil
+	}
+	r.updates = append(r.updates, u)
+	r.mu.Unlock()
+	r.appendOnce.Do(func() { close(r.appendCalled) })
+	return u, nil
 }
 
-func TestHandleJoinSerializesReplayBeforeLiveUpdates(t *testing.T) {
+// TestHandleJoinPhaseACatchesUpUpdatesAppendedDuringReplay locks down
+// the post-C3 contract: handleJoin's bulk replay (Phase A) runs WITHOUT
+// holding room.historyMu, so a concurrent peer doc-update may persist
+// while the joiner is still catching up. Phase B then re-acquires
+// historyMu, runs a catch-up SELECT, and enqueues anything that arrived
+// between the two phases — so the joiner never misses an update.
+//
+// Concretely we wedge an editor's doc-update between Phase A and Phase B
+// and verify the joiner ends up with the doc-update in its sendCh.
+func TestHandleJoinPhaseACatchesUpUpdatesAppendedDuringReplay(t *testing.T) {
 	t.Parallel()
 
 	pageID := uuid.New()
-	repo := newBlockingCollaborationRepo()
+	repo := newCooperativeCollaborationRepo()
 	hub := &Hub{
 		repo:   repo,
 		logger: discardLogger(),
@@ -77,12 +117,15 @@ func TestHandleJoinSerializesReplayBeforeLiveUpdates(t *testing.T) {
 		})
 	}()
 
+	// Wait for handleJoin to enter Phase A (the first ListUpdatesAfter).
 	select {
-	case <-repo.listEntered:
+	case <-repo.firstListEntered:
 	case <-time.After(time.Second):
-		t.Fatal("join did not start history replay")
+		t.Fatal("join did not enter Phase A replay")
 	}
 
+	// Fire a doc-update concurrently. Under the new contract this is
+	// NOT blocked by Phase A; it should persist and complete on its own.
 	updateDone := make(chan error, 1)
 	updatePayload := base64.StdEncoding.EncodeToString([]byte{0xCA, 0xFE})
 	go func() {
@@ -92,25 +135,37 @@ func TestHandleJoinSerializesReplayBeforeLiveUpdates(t *testing.T) {
 		})
 	}()
 
+	// The doc-update must reach AppendUpdate even though Phase A is
+	// still blocked on releaseFirstList — verifies the lock window was
+	// indeed moved out of the replay path.
 	select {
 	case <-repo.appendCalled:
-		t.Fatal("doc update appended while join replay was still in progress")
-	case <-time.After(100 * time.Millisecond):
+	case <-time.After(time.Second):
+		t.Fatal("doc-update did not append while Phase A was blocked — historyMu still gates replay?")
 	}
 
-	close(repo.releaseList)
+	// Unblock Phase A. Phase B's catch-up call then sees the appended
+	// row and enqueues it on the joiner.
+	close(repo.releaseFirstList)
 	require.NoError(t, <-joinDone)
 	require.NoError(t, <-updateDone)
 
+	// Expected sendCh contents for the joiner: joined, doc-update from
+	// Phase B catch-up (id=1), presence-list. Order matters: the
+	// catch-up is enqueued inside Phase B before the presence-list.
 	joined := readQueuedMessage(t, joiner)
 	require.Equal(t, MsgTypeJoined, joined.Type)
+
+	docUpdate := readQueuedMessage(t, joiner)
+	require.Equal(t, MsgTypeDocUpdate, docUpdate.Type, "Phase B catch-up should enqueue the appended doc-update")
+	assert.Equal(t, updatePayload, docUpdate.Update)
+	require.NotNil(t, docUpdate.UpdateID)
+	assert.Equal(t, int64(1), *docUpdate.UpdateID)
+
 	presence := readQueuedMessage(t, joiner)
 	require.Equal(t, MsgTypePresenceList, presence.Type)
 	require.Len(t, presence.Presences, 1)
 	assert.Equal(t, editor.id, presence.Presences[0].ConnectionID)
-	docUpdate := readQueuedMessage(t, joiner)
-	require.Equal(t, MsgTypeDocUpdate, docUpdate.Type)
-	assert.Equal(t, updatePayload, docUpdate.Update)
 }
 
 func TestHandleDisconnectBroadcastsNullAwarenessToPeers(t *testing.T) {
@@ -210,7 +265,7 @@ func TestRoomAddDistinguishesCapacityFromDuplicate(t *testing.T) {
 		"capacity rejection beats duplicate rejection when both apply")
 
 	// Free a slot, then re-adding the same id should be addDuplicate.
-	room.remove(b.id)
+	room.remove(b)
 	require.Equal(t, addDuplicate, room.add(a))
 }
 

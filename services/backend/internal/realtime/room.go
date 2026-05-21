@@ -11,25 +11,46 @@ import (
 // The technical design requires per-page WebSocket connection limits.
 const defaultMaxConnsPerRoom = 16
 
+// connState holds the per-connection mutable presence fields that used
+// to live on *Conn. They are bundled here so the only way to read or
+// mutate them is through Room methods that hold the right lock — there
+// is no exported accessor and no longer a *Conn field that a future
+// method could touch lock-free.
+//
+// All fields are guarded by Room.mu: writes hold Lock; reads hold RLock.
+type connState struct {
+	// joined is set after MsgTypeJoin catch-up frames have been
+	// enqueued. doc-update and awareness messages received before that
+	// are rejected with ErrCodeNotJoined.
+	joined bool
+	// displayName is client-supplied during MsgTypeJoin and is NOT
+	// validated for impersonation. The server forwards it as part of
+	// presence frames alongside the server-authoritative user id.
+	displayName string
+	color       string
+	// awareness is opaque JSON forwarded verbatim. The server never
+	// inspects it.
+	awareness json.RawMessage
+}
+
 // Room is the in-memory presence + broadcast surface for one page id. The
 // authoritative document state lives in PostgreSQL; the room only carries
 // live connections and the live presence list, per
 // docs/technical-design.md "Realtime Collaboration Design".
 //
 // Locking model:
-//   - mu is a sync.RWMutex. It protects the conn-set (this.conns) AND the
-//     per-connection join-state fields (Conn.joined, Conn.displayName,
-//     Conn.color, Conn.awareness). See Conn's field-synchronization
-//     docstring. Read paths (size, isJoined, presences, broadcast) take
-//     RLock; mutators (add, remove, markJoined, setClientMetadata,
+//   - mu is a sync.RWMutex. It protects the conn-set (this.conns), the
+//     parallel state map (this.state), and every field within connState.
+//     Read paths (size, isJoined, presences, broadcast, snapshotPresence)
+//     take RLock; mutators (add, remove, markJoined, setClientMetadata,
 //     setAwareness) take Lock. Read-heavy paths (broadcast under load)
 //     no longer serialize behind every writer; the per-room blast radius
 //     of a hot writer shrinks accordingly.
 //   - historyMu serializes join replay with persisted doc-update append
 //     and broadcast, so a catch-up client cannot miss or duplicate live
-//     updates. handleJoin holds it for the entire snapshot + enqueue +
-//     markJoined sequence; handleDocUpdate holds it for the persist +
-//     broadcast sequence.
+//     updates. handleDocUpdate holds it for the persist + broadcast
+//     sequence; handleJoin holds it only for the phase-B catch-up SELECT
+//     plus presence-list + markJoined.
 type Room struct {
 	pageID   uuid.UUID
 	maxConns int
@@ -37,6 +58,7 @@ type Room struct {
 	mu        sync.RWMutex
 	historyMu sync.Mutex
 	conns     map[string]*Conn
+	state     map[string]*connState
 
 	// onEmpty is invoked when the last connection leaves so the hub can
 	// drop the room from its registry. Set by the hub at room creation.
@@ -48,6 +70,7 @@ func newRoom(pageID uuid.UUID, onEmpty func()) *Room {
 		pageID:   pageID,
 		maxConns: defaultMaxConnsPerRoom,
 		conns:    make(map[string]*Conn),
+		state:    make(map[string]*connState),
 		onEmpty:  onEmpty,
 	}
 }
@@ -81,28 +104,43 @@ func (r *Room) add(c *Conn) addOutcome {
 		return addDuplicate
 	}
 	r.conns[c.id] = c
+	r.state[c.id] = &connState{}
 	return addOK
 }
 
+// removeOutcome bundles what the disconnect path needs from a removal:
+// did we actually remove a conn, had it joined, and what was its last
+// effective display name (so the leave broadcast can identify the user
+// the same way other peers saw them).
+type removeOutcome struct {
+	removed     bool
+	wasJoined   bool
+	displayName string
+}
+
 // remove unregisters a connection and fires onEmpty when the room empties.
-// Safe to call multiple times for the same connection. The return values
-// tell callers whether a connection was removed and whether it had
-// completed join — the hub uses wasJoined to decide whether to broadcast
-// a leave awareness frame (no point announcing a leave for a conn that
-// no peer ever saw).
-func (r *Room) remove(connectionID string) (removed, wasJoined bool) {
+// Safe to call multiple times for the same connection. The return value
+// snapshots the per-conn state under the same lock that deletes it, so
+// the leave broadcast can publish the user's last display name without
+// re-acquiring the lock on the now-deleted entry.
+func (r *Room) remove(c *Conn) removeOutcome {
+	var out removeOutcome
 	r.mu.Lock()
-	c, present := r.conns[connectionID]
-	wasJoined = present && c.joined
-	if present {
-		delete(r.conns, connectionID)
+	if _, ok := r.conns[c.id]; ok {
+		out.removed = true
+		if s, ok := r.state[c.id]; ok {
+			out.wasJoined = s.joined
+			out.displayName = effectiveDisplayName(c, s)
+		}
+		delete(r.conns, c.id)
+		delete(r.state, c.id)
 	}
 	empty := len(r.conns) == 0
 	r.mu.Unlock()
-	if present && empty && r.onEmpty != nil {
+	if out.removed && empty && r.onEmpty != nil {
 		r.onEmpty()
 	}
-	return present, wasJoined
+	return out
 }
 
 // size reports the current connection count. Used by tests and the
@@ -114,28 +152,28 @@ func (r *Room) size() int {
 	return len(r.conns)
 }
 
-// isJoined reads the joined flag under the room lock. Used by message
-// handlers so the check does not race the writer in markJoined.
+// isJoined reports whether the connection has completed its join
+// handshake.
 func (r *Room) isJoined(id string) bool {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	c, ok := r.conns[id]
-	return ok && c.joined
+	s, ok := r.state[id]
+	return ok && s.joined
 }
 
-// setClientMetadata stashes the client-supplied displayName and color on
-// the connection under the room lock so concurrent broadcasts/presence
-// iterations see consistent data. Returns false if the connection is no
-// longer in the room.
+// setClientMetadata stashes the client-supplied displayName and color
+// under the room lock so concurrent broadcasts / presence iterations see
+// consistent data. Returns false if the connection is no longer in the
+// room.
 func (r *Room) setClientMetadata(id, displayName, color string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	c, ok := r.conns[id]
+	s, ok := r.state[id]
 	if !ok {
 		return false
 	}
-	c.displayName = displayName
-	c.color = color
+	s.displayName = displayName
+	s.color = color
 	return true
 }
 
@@ -144,11 +182,11 @@ func (r *Room) setClientMetadata(id, displayName, color string) bool {
 func (r *Room) markJoined(id string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	c, ok := r.conns[id]
+	s, ok := r.state[id]
 	if !ok {
 		return false
 	}
-	c.joined = true
+	s.joined = true
 	return true
 }
 
@@ -158,12 +196,31 @@ func (r *Room) markJoined(id string) bool {
 func (r *Room) setAwareness(id string, awareness json.RawMessage) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	c, ok := r.conns[id]
+	s, ok := r.state[id]
 	if !ok {
 		return false
 	}
-	c.awareness = awareness
+	s.awareness = awareness
 	return true
+}
+
+// effectiveDisplayName returns the client-supplied display name when
+// non-empty, otherwise the user's canonical name. Callers MUST hold
+// r.mu (read or write).
+func effectiveDisplayName(c *Conn, s *connState) string {
+	if s != nil && s.displayName != "" {
+		return s.displayName
+	}
+	return c.user.DisplayName
+}
+
+// snapshotDisplayName returns the current effective display name for
+// connID under RLock. Used by handleAwareness / leave broadcasts when
+// they build a frame from outside the room lock.
+func (r *Room) snapshotDisplayName(c *Conn) string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return effectiveDisplayName(c, r.state[c.id])
 }
 
 // presences returns a snapshot of joined presences excluding exceptID.
@@ -178,10 +235,18 @@ func (r *Room) presences(exceptID string) []Presence {
 	defer r.mu.RUnlock()
 	out := make([]Presence, 0, len(r.conns))
 	for _, c := range r.conns {
-		if !c.joined || c.id == exceptID {
+		s := r.state[c.id]
+		if s == nil || !s.joined || c.id == exceptID {
 			continue
 		}
-		out = append(out, c.Presence())
+		out = append(out, Presence{
+			ConnectionID: c.id,
+			UserID:       c.user.ID.String(),
+			DisplayName:  effectiveDisplayName(c, s),
+			Color:        s.color,
+			Role:         c.role,
+			Awareness:    s.awareness,
+		})
 	}
 	return out
 }
@@ -197,7 +262,11 @@ func (r *Room) broadcast(msg ServerMessage, exceptID string) {
 	r.mu.RLock()
 	targets := make([]*Conn, 0, len(r.conns))
 	for _, c := range r.conns {
-		if c.id == exceptID || !c.joined {
+		if c.id == exceptID {
+			continue
+		}
+		s := r.state[c.id]
+		if s == nil || !s.joined {
 			continue
 		}
 		targets = append(targets, c)
