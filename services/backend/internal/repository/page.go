@@ -255,9 +255,9 @@ RETURNING ` + pageColumns
 }
 
 // ProjectPageSnapshot stores the canonical page_data projection produced by
-// the realtime collaboration path. Direct PATCH writes are blocked once CRDT
-// data exists, so collaboration must be able to keep the public snapshot in
-// sync without going through UpdatePage.
+// publish after it has appended the matching CRDT update. Direct PATCH writes
+// are blocked once CRDT data exists, so publish needs this internal projection
+// path to snapshot the current editor content.
 func (r *PageRepo) ProjectPageSnapshot(ctx context.Context, q Querier, id uuid.UUID, updatedBy uuid.UUID, pageData json.RawMessage, previewHTML *string) (Page, error) {
 	const sql = `
 UPDATE pages

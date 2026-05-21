@@ -23,6 +23,8 @@ import (
 // docs/technical-design.md L204).
 const DefaultPageTitle = "Untitled page"
 
+const crdtProviderYJS = "yjs"
+
 // emptyPageDataSkeleton is the blank PageData used when neither a template
 // nor an explicit pageData payload is provided.
 var emptyPageDataSkeleton = json.RawMessage(`{"backgroundColor":"#ffffff","paddingX":0,"paddingY":0,"rows":[]}`)
@@ -451,9 +453,10 @@ func (s *PageService) DuplicatePage(ctx context.Context, pageID uuid.UUID, in Du
 // by the realtime editor to atomically project the latest local snapshot before
 // the publish version is recorded.
 type PublishPageInput struct {
-	Slug        *string
-	PageData    json.RawMessage
-	PreviewHTML *string
+	Slug                *string
+	PageData            json.RawMessage
+	PreviewHTML         *string
+	CollaborationUpdate []byte
 }
 
 // PublishPage marks the page published with the given slug (generated from
@@ -465,8 +468,17 @@ func (s *PageService) PublishPage(ctx context.Context, pageID uuid.UUID, in Publ
 	if err != nil {
 		return nil, err
 	}
-	if len(in.PageData) > 0 && !isJSONObject(in.PageData) {
-		return nil, ErrInvalidInput
+	hasProjection := len(in.PageData) > 0 || in.PreviewHTML != nil || len(in.CollaborationUpdate) > 0
+	if hasProjection {
+		if len(in.PageData) == 0 || len(in.CollaborationUpdate) == 0 {
+			return nil, ErrInvalidInput
+		}
+		if !isJSONObject(in.PageData) {
+			return nil, ErrInvalidInput
+		}
+		if s.collaboration == nil {
+			return nil, fmt.Errorf("collaboration repository is required for publish snapshot projection")
+		}
 	}
 
 	slug, err := s.resolvePublishSlug(page, in.Slug)
@@ -490,7 +502,10 @@ func (s *PageService) PublishPage(ctx context.Context, pageID uuid.UUID, in Publ
 			}
 			return err
 		}
-		if len(in.PageData) > 0 {
+		if hasProjection {
+			if _, err := s.collaboration.AppendUpdate(ctx, tx, locked.ID, actorID, crdtProviderYJS, in.CollaborationUpdate); err != nil {
+				return err
+			}
 			locked, err = s.pages.ProjectPageSnapshot(ctx, tx, locked.ID, actorID, in.PageData, in.PreviewHTML)
 			if err != nil {
 				if errors.Is(err, repository.ErrNotFound) {

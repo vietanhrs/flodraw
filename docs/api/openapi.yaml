@@ -1522,7 +1522,7 @@ components:
     PublishPageRequest:
       type: object
       additionalProperties: false
-      description: Optional slug plus the latest editor projection. Realtime editors should include pageData and previewHtml so publish records the current local content in the same transaction instead of racing websocket projection.
+      description: Optional slug plus the latest editor projection. Realtime editors must include pageData and a base64 Yjs collaborationUpdate together so publish appends the CRDT state and records the public snapshot in the same transaction instead of racing websocket projection.
       properties:
         slug:
           type: string
@@ -1530,6 +1530,10 @@ components:
           $ref: '#/components/schemas/PageData'
         previewHtml:
           type: string
+        collaborationUpdate:
+          type: string
+          format: byte
+          description: Base64-encoded Yjs update for the same editor snapshot. Required when pageData is present.
     CreateFolderRequest:
       type: object
       required: [teamId, name]

@@ -199,7 +199,6 @@ func registerHTTP(injector do.Injector) {
 		hub := realtime.NewHub(
 			do.MustInvoke[*pgxpool.Pool](i),
 			do.MustInvoke[*repository.PageCollaborationRepo](i),
-			do.MustInvoke[*repository.PageRepo](i),
 			do.MustInvoke[*slog.Logger](i),
 		)
 		// Page PATCH gates on whether a room is active for the page;

@@ -74,6 +74,7 @@ export interface PublishPagePayload {
   slug?: string
   pageData?: Record<string, unknown>
   previewHtml?: string
+  collaborationUpdate?: string
 }
 
 export interface TeamMember {

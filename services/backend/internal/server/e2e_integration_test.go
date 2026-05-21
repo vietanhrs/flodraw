@@ -124,7 +124,7 @@ func newHarness(t *testing.T) *harness {
 	authSvc.SetInviteLookup(teamSvc)
 	verifSvc.SetInviteAcceptor(teamSvc)
 
-	hub := realtime.NewHub(pool, collaboration, pages, logger)
+	hub := realtime.NewHub(pool, collaboration, logger)
 	pageSvc.SetRealtimeProbe(hub)
 
 	srv := server.New(cfg, logger, authSvc, verifSvc, userSvc, categorySvc, templateSvc, pageSvc, folderSvc, teamSvc, hub)

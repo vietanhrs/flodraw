@@ -1,7 +1,6 @@
 package realtime
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -11,7 +10,6 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/vietanhrs/flodraw/services/backend/internal/repository"
@@ -21,10 +19,6 @@ type collaborationRepository interface {
 	GetState(context.Context, repository.Querier, uuid.UUID) (repository.CollaborationState, error)
 	ListUpdatesAfter(context.Context, repository.Querier, uuid.UUID, int64) ([]repository.CollaborationUpdate, error)
 	AppendUpdate(context.Context, repository.Querier, uuid.UUID, uuid.UUID, string, []byte) (repository.CollaborationUpdate, error)
-}
-
-type pageProjectionRepository interface {
-	ProjectPageSnapshot(context.Context, repository.Querier, uuid.UUID, uuid.UUID, json.RawMessage, *string) (repository.Page, error)
 }
 
 // Hub owns per-page realtime rooms. It is safe for concurrent use.
@@ -40,7 +34,6 @@ type pageProjectionRepository interface {
 type Hub struct {
 	pool   *pgxpool.Pool
 	repo   collaborationRepository
-	pages  pageProjectionRepository
 	logger *slog.Logger
 
 	mu    sync.RWMutex
@@ -48,11 +41,10 @@ type Hub struct {
 }
 
 // NewHub builds a Hub with the given persistence layer.
-func NewHub(pool *pgxpool.Pool, repo *repository.PageCollaborationRepo, pages *repository.PageRepo, logger *slog.Logger) *Hub {
+func NewHub(pool *pgxpool.Pool, repo *repository.PageCollaborationRepo, logger *slog.Logger) *Hub {
 	return &Hub{
 		pool:   pool,
 		repo:   repo,
-		pages:  pages,
 		logger: logger,
 		rooms:  make(map[uuid.UUID]*Room),
 	}
@@ -295,32 +287,10 @@ func (h *Hub) handleDocUpdate(ctx context.Context, room *Room, conn *Conn, pageI
 		conn.writeError(ErrCodeInvalidMessage, "doc-update payload is not valid base64")
 		return nil
 	}
-	if len(msg.PageData) > 0 && !isJSONObject(msg.PageData) {
-		conn.writeError(ErrCodeInvalidMessage, "pageData must be a JSON object")
-		return nil
-	}
-	if len(msg.PageData) > 0 && (h.pool == nil || h.pages == nil) {
-		conn.writeError(ErrCodeInternal, "snapshot projection is unavailable")
-		return nil
-	}
 	room.historyMu.Lock()
 	defer room.historyMu.Unlock()
 
-	var saved repository.CollaborationUpdate
-	var err error
-	if len(msg.PageData) > 0 {
-		err = pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
-			var err error
-			saved, err = h.repo.AppendUpdate(ctx, tx, pageID, conn.user.ID, CRDTProvider, data)
-			if err != nil {
-				return err
-			}
-			_, err = h.pages.ProjectPageSnapshot(ctx, tx, pageID, conn.user.ID, msg.PageData, msg.PreviewHTML)
-			return err
-		})
-	} else {
-		saved, err = h.repo.AppendUpdate(ctx, h.pool, pageID, conn.user.ID, CRDTProvider, data)
-	}
+	saved, err := h.repo.AppendUpdate(ctx, h.pool, pageID, conn.user.ID, CRDTProvider, data)
 	if err != nil {
 		h.logger.Error("append collaboration update",
 			slog.String("page_id", pageID.String()),
@@ -345,9 +315,4 @@ func (h *Hub) handleDocUpdate(ctx context.Context, room *Room, conn *Conn, pageI
 func decodeUpdatePayload(encoded string) ([]byte, bool) {
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	return data, err == nil
-}
-
-func isJSONObject(raw json.RawMessage) bool {
-	trimmed := bytes.TrimSpace(raw)
-	return len(trimmed) > 0 && trimmed[0] == '{' && json.Valid(trimmed)
 }

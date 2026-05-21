@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as Y from 'yjs'
 
 import {
   collaborationUrlForPage,
   decodeBase64,
   encodeBase64,
-  type ClientCollaborationMessage,
   type CollaborationPresence,
   type ServerCollaborationMessage,
 } from '@src/services/realtime'
@@ -18,8 +17,6 @@ interface UsePageCollaborationParams {
   page: PageData
   user: User
   onRemotePage: (page: PageData) => void
-  pageDataSnapshot?: (page: PageData) => Record<string, unknown>
-  previewHtmlSnapshot?: (page: PageData) => string
 }
 
 type CollaborationStatus = 'connecting' | 'connected' | 'offline' | 'error'
@@ -48,8 +45,6 @@ export const usePageCollaboration = ({
   page,
   user,
   onRemotePage,
-  pageDataSnapshot,
-  previewHtmlSnapshot,
 }: UsePageCollaborationParams) => {
   const [status, setStatus] = useState<CollaborationStatus>('connecting')
   const [error, setError] = useState<string | null>(null)
@@ -67,6 +62,20 @@ export const usePageCollaboration = ({
   useEffect(() => {
     latestPageRef.current = page
   }, [page])
+
+  const encodeSnapshotUpdate = useCallback((snapshot: PageData) => {
+    const currentDoc = docRef.current
+    const doc = currentDoc ?? new Y.Doc()
+    const map = doc.getMap<unknown>(docMapName)
+    doc.transact(() => {
+      map.set(pageKey, snapshot)
+    }, localOrigin)
+    const encoded = encodeBase64(Y.encodeStateAsUpdate(doc))
+    if (!currentDoc) {
+      doc.destroy()
+    }
+    return encoded
+  }, [])
 
   useEffect(() => {
     if (!enabled) {
@@ -104,14 +113,9 @@ export const usePageCollaboration = ({
     const sendDocUpdate = (update: Uint8Array, origin: unknown) => {
       if (origin !== localOrigin || !joinedRef.current) return
       if (socket.readyState !== WebSocket.OPEN) return
-      const currentPage = latestPageRef.current
-      const payload: ClientCollaborationMessage = {
-        type: 'doc-update',
-        update: encodeBase64(update),
-        pageData: pageDataSnapshot?.(currentPage),
-        previewHtml: previewHtmlSnapshot?.(currentPage),
-      }
-      socket.send(JSON.stringify(payload))
+      socket.send(
+        JSON.stringify({ type: 'doc-update', update: encodeBase64(update) }),
+      )
     }
 
     const bootstrapIfNeeded = () => {
@@ -202,15 +206,7 @@ export const usePageCollaboration = ({
       socket.close(1000, 'leaving page')
       doc.destroy()
     }
-  }, [
-    color,
-    displayName,
-    enabled,
-    onRemotePage,
-    pageDataSnapshot,
-    pageId,
-    previewHtmlSnapshot,
-  ])
+  }, [color, displayName, enabled, onRemotePage, pageId])
 
   useEffect(() => {
     if (!enabled || applyingRemoteRef.current || !joinedRef.current) return
@@ -224,5 +220,10 @@ export const usePageCollaboration = ({
     }, localOrigin)
   }, [enabled, page])
 
-  return { status: enabled ? status : 'offline', error, presences }
+  return {
+    status: enabled ? status : 'offline',
+    error,
+    presences,
+    encodeSnapshotUpdate,
+  }
 }

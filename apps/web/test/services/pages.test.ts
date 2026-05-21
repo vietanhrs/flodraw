@@ -96,6 +96,7 @@ describe('pageService', () => {
       slug: 'launch',
       pageData: { backgroundColor: '#fff', paddingX: 0, paddingY: 0, rows: [] },
       previewHtml: '<!doctype html><html></html>',
+      collaborationUpdate: 'AQID',
     })
     await pageService.unpublishPage('page-1')
     await pageService.addToFolder('page-1', 'folder-1')
@@ -131,6 +132,7 @@ describe('pageService', () => {
               rows: [],
             },
             previewHtml: '<!doctype html><html></html>',
+            collaborationUpdate: 'AQID',
           },
         },
         { method: 'delete', url: '/pages/page-1/publish', body: undefined },
