@@ -362,6 +362,13 @@ func (h *Hub) runReadLoop(ctx context.Context, room *Room, conn *Conn, pageID uu
 			return frameErr
 		}
 
+		// Observe the frame BEFORE the rate limiter so the metric
+		// counts every frame the hub actually parses, including ones
+		// the limiter subsequently drops. Without this, a flooding
+		// client looks idle in /metrics while the server is burning
+		// CPU on rate_limited error envelopes.
+		h.observeFrame(frameTypeLabel(msg, frameErr))
+
 		// Skip rate limiting for clean Leave — it ends the session.
 		if frameErr != nil || msg.Type != MsgTypeLeave {
 			if conn.limiter != nil && !conn.limiter.Allow() {
@@ -372,34 +379,44 @@ func (h *Hub) runReadLoop(ctx context.Context, room *Room, conn *Conn, pageID uu
 
 		if frameErr != nil {
 			// errInvalidFrame: malformed JSON or non-text frame.
-			h.observeFrame("invalid")
 			conn.writeError(ErrCodeInvalidMessage, "frame could not be decoded as a client message")
 			continue
 		}
 
 		switch msg.Type {
 		case MsgTypeJoin:
-			h.observeFrame(MsgTypeJoin)
 			if err := h.handleJoin(ctx, room, conn, pageID, msg); err != nil {
 				return err
 			}
 		case MsgTypeAwareness:
-			h.observeFrame(MsgTypeAwareness)
 			h.handleAwareness(room, conn, msg)
 		case MsgTypeDocUpdate:
-			h.observeFrame(MsgTypeDocUpdate)
 			if err := h.handleDocUpdate(ctx, room, conn, pageID, msg); err != nil {
 				return err
 			}
 		case MsgTypeLeave:
-			h.observeFrame(MsgTypeLeave)
 			// Client signalled a clean leave — close from our side so
 			// the remote sees a normal close frame.
 			return errConnClosed
 		default:
-			h.observeFrame("unknown")
 			conn.writeError(ErrCodeInvalidMessage, "unknown message type")
 		}
+	}
+}
+
+// frameTypeLabel returns the value used for the "type" label on the
+// flodraw_realtime_frames_total counter. "invalid" covers malformed JSON
+// and binary frames (errInvalidFrame); "unknown" covers parseable frames
+// whose Type field is empty or not in the known set.
+func frameTypeLabel(msg ClientMessage, frameErr error) string {
+	if frameErr != nil {
+		return "invalid"
+	}
+	switch msg.Type {
+	case MsgTypeJoin, MsgTypeAwareness, MsgTypeDocUpdate, MsgTypeLeave:
+		return msg.Type
+	default:
+		return "unknown"
 	}
 }
 

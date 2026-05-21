@@ -37,7 +37,7 @@ func (s *Server) sessionLoader(next http.Handler) http.Handler {
 		}
 		ctx := withSession(r.Context(), sess)
 		ctx = withUser(ctx, user)
-		ctx = observability.AppendLoggerAttrs(ctx,
+		ctx = observability.WithAttrs(ctx,
 			slog.String("user_id", user.ID.String()),
 			slog.String("session_id", sess.ID.String()),
 		)

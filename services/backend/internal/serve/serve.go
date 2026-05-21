@@ -79,9 +79,11 @@ func (s *Server) Run(ctx context.Context) error {
 	//   RequestID  → seeds chi's request id (read by tracing + logger).
 	//   tracing    → extracts/creates the OTel span before logging so the
 	//                trace/span ids are available to the request logger.
-	//   logger     → installs a request-scoped *slog.Logger on ctx with
-	//                request_id + trace_id, so any downstream code that
-	//                calls observability.LoggerFromContext picks it up.
+	//   logger     → attaches request_id, trace_id, span_id to ctx via
+	//                observability.WithAttrs. The ContextHandler wrapping
+	//                every *slog.Logger reads them on each log call, so
+	//                service-owned loggers that pre-existed the request
+	//                still emit those attrs once they log with ctx.
 	//   metrics    → counts requests and observes latencies once chi has
 	//                routed (so the "route" label is the pattern, not the
 	//                concrete path).
@@ -154,7 +156,7 @@ func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
 	pingCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
 	if err := s.pool.Ping(pingCtx); err != nil {
-		observability.LoggerFromContext(r.Context()).Warn("readiness probe failed",
+		s.logger.WarnContext(r.Context(), "readiness probe failed",
 			slog.String("dependency", "postgres"),
 			slog.Any("error", err))
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
@@ -200,10 +202,13 @@ func (s *Server) tracingMiddleware() func(http.Handler) http.Handler {
 	}
 }
 
-// loggerMiddleware installs a request-scoped *slog.Logger on the context.
-// Downstream code retrieves it with observability.LoggerFromContext; the
-// session loader middleware (in package server) further enriches it with
-// user_id once a session is resolved.
+// loggerMiddleware attaches request-scoped slog attributes to the context.
+// observability.NewContextHandler (installed in NewLogger) reads these
+// on every Handle call, so any *slog.Logger in the process — including
+// service-owned loggers built at startup — surfaces request_id,
+// trace_id, and span_id once it logs with ctx. The session loader
+// middleware (package server) further appends user_id / session_id
+// after auth resolves.
 func (s *Server) loggerMiddleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -216,10 +221,7 @@ func (s *Server) loggerMiddleware() func(http.Handler) http.Handler {
 					slog.String("span_id", sc.SpanID().String()),
 				)
 			}
-			ctx := observability.AppendLoggerAttrs(
-				observability.WithLogger(r.Context(), s.logger),
-				attrs...,
-			)
+			ctx := observability.WithAttrs(r.Context(), attrs...)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
@@ -265,7 +267,7 @@ func (s *Server) requestLogger() func(http.Handler) http.Handler {
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			next.ServeHTTP(ww, r)
 
-			observability.LoggerFromContext(r.Context()).LogAttrs(r.Context(), slog.LevelInfo, "http request",
+			s.logger.LogAttrs(r.Context(), slog.LevelInfo, "http request",
 				slog.String("method", r.Method),
 				slog.String("path", r.URL.Path),
 				slog.Int("status", ww.Status()),
@@ -281,7 +283,7 @@ func (s *Server) recoverer() func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			defer func() {
 				if rec := recover(); rec != nil {
-					observability.LoggerFromContext(r.Context()).Error("panic recovered",
+					s.logger.ErrorContext(r.Context(), "panic recovered",
 						slog.Any("panic", rec),
 						slog.String("stack", string(debug.Stack())),
 					)
