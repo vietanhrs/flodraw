@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/vietanhrs/flodraw/services/backend/internal/observability"
 	"github.com/vietanhrs/flodraw/services/backend/internal/repository"
 	"github.com/vietanhrs/flodraw/services/backend/internal/service"
 )
@@ -33,9 +34,11 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 }
 
 // writeServiceError maps a service-layer error to the canonical HTTP
-// response. Unknown errors are logged at error level and returned as
-// internal_error so callers never see DB internals.
-func writeServiceError(w http.ResponseWriter, logger *slog.Logger, err error) {
+// response. Unknown errors are logged at error level — using the
+// request-scoped logger from ctx, so request_id / trace_id / user_id are
+// attached — and returned as internal_error so callers never see DB
+// internals.
+func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, service.ErrInvalidInput):
 		writeError(w, http.StatusBadRequest, "invalid_input", "request payload failed validation")
@@ -88,7 +91,7 @@ func writeServiceError(w http.ResponseWriter, logger *slog.Logger, err error) {
 	case errors.Is(err, service.ErrCannotModifyOwner):
 		writeError(w, http.StatusBadRequest, "invalid_input", "cannot modify the team owner via this endpoint")
 	default:
-		logger.Error("unhandled service error", slog.Any("error", err))
+		observability.LoggerFromContext(r.Context()).Error("unhandled service error", slog.Any("error", err))
 		writeError(w, http.StatusInternalServerError, "internal_error", "an unexpected error occurred")
 	}
 }

@@ -59,7 +59,7 @@ func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, service.ErrInviteEmailMismatch):
 			writeError(w, http.StatusBadRequest, "invite_email_mismatch", "invite email does not match signup email")
 		default:
-			writeServiceError(w, s.logger, err)
+			writeServiceError(w, r, err)
 		}
 		return
 	}
@@ -81,7 +81,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Password: req.Password,
 	})
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	auth.SetSessionCookie(w, s.cfg.Auth.Cookie, result.SessionToken, result.SessionExpiresAt)
@@ -94,7 +94,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	sess, _ := sessionFromContext(r.Context()) // requireSession ran upstream
 	if err := s.authService.Logout(r.Context(), sess.ID); err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	auth.ClearSessionCookie(w, s.cfg.Auth.Cookie)
@@ -109,7 +109,7 @@ func (s *Server) handleCSRF(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSendEmailVerification(w http.ResponseWriter, r *http.Request) {
 	user, _ := userFromContext(r.Context())
 	if _, err := s.emailVerificationService.Send(r.Context(), user.ID); err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
@@ -124,7 +124,7 @@ func (s *Server) handleConfirmEmailVerification(w http.ResponseWriter, r *http.R
 	if err := s.emailVerificationService.Confirm(r.Context(), req.Token); err != nil {
 		// writeServiceError maps all three stable codes
 		// (verification_token_invalid / _consumed / _expired) to 410.
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

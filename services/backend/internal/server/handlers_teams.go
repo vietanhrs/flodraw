@@ -109,7 +109,7 @@ func (s *Server) handleListTeamMembers(w http.ResponseWriter, r *http.Request) {
 	actor, _ := userFromContext(r.Context())
 	members, err := s.teamService.ListMembers(r.Context(), teamID, actor.ID)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"members": toTeamMembers(members)})
@@ -130,7 +130,7 @@ func (s *Server) handleInviteTeamMember(w http.ResponseWriter, r *http.Request) 
 		Email: req.Email, Role: req.Role,
 	}, actor.ID)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	// Per OpenAPI: 202 Accepted, no response body required. The raw token
@@ -149,7 +149,7 @@ func (s *Server) handleListTeamInvites(w http.ResponseWriter, r *http.Request) {
 	actor, _ := userFromContext(r.Context())
 	invites, err := s.teamService.ListInvites(r.Context(), teamID, actor.ID)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"invites": toTeamInvites(invites)})
@@ -166,7 +166,7 @@ func (s *Server) handleCancelTeamInvite(w http.ResponseWriter, r *http.Request) 
 	}
 	actor, _ := userFromContext(r.Context())
 	if err := s.teamService.CancelInvite(r.Context(), teamID, inviteID, actor.ID); err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -184,7 +184,7 @@ func (s *Server) handleResendTeamInvite(w http.ResponseWriter, r *http.Request) 
 	actor, _ := userFromContext(r.Context())
 	outcome, err := s.teamService.ResendInvite(r.Context(), teamID, inviteID, actor.ID)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, toTeamInvite(*outcome.Invite))
@@ -207,7 +207,7 @@ func (s *Server) handleUpdateTeamMemberRole(w http.ResponseWriter, r *http.Reque
 	actor, _ := userFromContext(r.Context())
 	member, err := s.teamService.UpdateMemberRole(r.Context(), teamID, userID, req.Role, actor.ID)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toTeamMember(*member))
@@ -224,7 +224,7 @@ func (s *Server) handleRemoveTeamMember(w http.ResponseWriter, r *http.Request) 
 	}
 	actor, _ := userFromContext(r.Context())
 	if err := s.teamService.RemoveMember(r.Context(), teamID, userID, actor.ID); err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -239,7 +239,7 @@ func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
 	actor, _ := userFromContext(r.Context())
 	team, err := s.teamService.AcceptInvite(r.Context(), req.Token, actor.ID)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toTeamBody(*team))
@@ -252,7 +252,7 @@ func (s *Server) handleDeclineInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.teamService.DeclineInvite(r.Context(), req.Token); err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

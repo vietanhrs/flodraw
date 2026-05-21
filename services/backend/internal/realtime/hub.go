@@ -85,6 +85,10 @@ type Hub struct {
 	msgRate  rate.Limit
 	msgBurst int
 
+	// frameObserver, when non-nil, is notified once per inbound frame.
+	// Wired by SetFrameObserver from cmd; nil in tests by default.
+	frameObserver FrameObserver
+
 	mu    sync.RWMutex
 	rooms map[uuid.UUID]*Room
 }
@@ -142,6 +146,36 @@ func (h *Hub) IsRoomActive(pageID uuid.UUID) bool {
 		return false
 	}
 	return r.size() > 0
+}
+
+// Stats returns a snapshot of (rooms, connections) for the metrics
+// exporter. Lock-order: h.mu (read) then r.mu via size(); matches every
+// other read path in the hub.
+func (h *Hub) Stats() (rooms int, connections int) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	rooms = len(h.rooms)
+	for _, r := range h.rooms {
+		connections += r.size()
+	}
+	return rooms, connections
+}
+
+// FrameObserver receives one call per inbound websocket frame, tagged
+// with the client message type. Implemented by observability.Metrics in
+// production; nil-safe so tests can run without metrics.
+type FrameObserver interface {
+	ObserveFrame(msgType string)
+}
+
+// SetFrameObserver wires an observer for inbound frame counts. Called
+// once at startup, before Serve is reached; not safe to swap at runtime.
+func (h *Hub) SetFrameObserver(o FrameObserver) { h.frameObserver = o }
+
+func (h *Hub) observeFrame(msgType string) {
+	if h.frameObserver != nil {
+		h.frameObserver.ObserveFrame(msgType)
+	}
 }
 
 // getOrCreateRoom returns the room for pageID, creating it lazily. The
@@ -338,26 +372,32 @@ func (h *Hub) runReadLoop(ctx context.Context, room *Room, conn *Conn, pageID uu
 
 		if frameErr != nil {
 			// errInvalidFrame: malformed JSON or non-text frame.
+			h.observeFrame("invalid")
 			conn.writeError(ErrCodeInvalidMessage, "frame could not be decoded as a client message")
 			continue
 		}
 
 		switch msg.Type {
 		case MsgTypeJoin:
+			h.observeFrame(MsgTypeJoin)
 			if err := h.handleJoin(ctx, room, conn, pageID, msg); err != nil {
 				return err
 			}
 		case MsgTypeAwareness:
+			h.observeFrame(MsgTypeAwareness)
 			h.handleAwareness(room, conn, msg)
 		case MsgTypeDocUpdate:
+			h.observeFrame(MsgTypeDocUpdate)
 			if err := h.handleDocUpdate(ctx, room, conn, pageID, msg); err != nil {
 				return err
 			}
 		case MsgTypeLeave:
+			h.observeFrame(MsgTypeLeave)
 			// Client signalled a clean leave — close from our side so
 			// the remote sees a normal close frame.
 			return errConnClosed
 		default:
+			h.observeFrame("unknown")
 			conn.writeError(ErrCodeInvalidMessage, "unknown message type")
 		}
 	}

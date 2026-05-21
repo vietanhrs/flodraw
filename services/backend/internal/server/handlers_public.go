@@ -17,7 +17,7 @@ func (s *Server) handlePublicPage(w http.ResponseWriter, r *http.Request) {
 	}
 	page, err := s.pageService.GetPublicPage(r.Context(), slug)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, publicPageBody{

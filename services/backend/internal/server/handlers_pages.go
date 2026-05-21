@@ -48,7 +48,7 @@ func (s *Server) handleListPages(w http.ResponseWriter, r *http.Request) {
 	actor, _ := userFromContext(r.Context())
 	pages, err := s.pageService.ListPages(r.Context(), in, actor.ID)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -81,7 +81,7 @@ func (s *Server) handleCreatePage(w http.ResponseWriter, r *http.Request) {
 		PageData: req.PageData, PageDataVersion: req.PageDataVersion, FolderIDs: req.FolderIDs,
 	}, actor.ID)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, toPage(page, s.pageService.PublishedURL))
@@ -95,7 +95,7 @@ func (s *Server) handleGetPage(w http.ResponseWriter, r *http.Request) {
 	actor, _ := userFromContext(r.Context())
 	page, err := s.pageService.GetPage(r.Context(), id, actor.ID)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toPage(page, s.pageService.PublishedURL))
@@ -122,7 +122,7 @@ func (s *Server) handleUpdatePage(w http.ResponseWriter, r *http.Request) {
 		Title: req.Title, PageData: req.PageData, PageDataVersion: req.PageDataVersion,
 	}, actor.ID)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toPage(page, s.pageService.PublishedURL))
@@ -135,7 +135,7 @@ func (s *Server) handleDeletePage(w http.ResponseWriter, r *http.Request) {
 	}
 	actor, _ := userFromContext(r.Context())
 	if err := s.pageService.DeletePage(r.Context(), id, actor.ID); err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -163,7 +163,7 @@ func (s *Server) handleDuplicatePage(w http.ResponseWriter, r *http.Request) {
 		Title: req.Title, FolderIDs: req.FolderIDs,
 	}, actor.ID)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, toPage(page, s.pageService.PublishedURL))
@@ -207,7 +207,7 @@ func (s *Server) handlePublishPage(w http.ResponseWriter, r *http.Request) {
 		CollaborationUpdate: collaborationUpdate,
 	}, actor.ID)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toPage(page, s.pageService.PublishedURL))
@@ -221,7 +221,7 @@ func (s *Server) handleUnpublishPage(w http.ResponseWriter, r *http.Request) {
 	actor, _ := userFromContext(r.Context())
 	page, err := s.pageService.UnpublishPage(r.Context(), id, actor.ID)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toPage(page, s.pageService.PublishedURL))
@@ -238,7 +238,7 @@ func (s *Server) handleAddPageToFolder(w http.ResponseWriter, r *http.Request) {
 	}
 	actor, _ := userFromContext(r.Context())
 	if err := s.pageService.AddPageToFolder(r.Context(), pageID, folderID, actor.ID); err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -255,7 +255,7 @@ func (s *Server) handleRemovePageFromFolder(w http.ResponseWriter, r *http.Reque
 	}
 	actor, _ := userFromContext(r.Context())
 	if err := s.pageService.RemovePageFromFolder(r.Context(), pageID, folderID, actor.ID); err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

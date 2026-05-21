@@ -179,7 +179,7 @@ func (s *Server) handleCollaboration(w http.ResponseWriter, r *http.Request) {
 	}
 	access, err := s.pageService.ResolvePageAccess(r.Context(), pageID, user.ID)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	// Viewers cannot collaborate per docs/technical-design.md "Team

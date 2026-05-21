@@ -23,7 +23,7 @@ func (s *Server) handleListTemplates(w http.ResponseWriter, r *http.Request) {
 	}
 	templates, err := s.templateService.List(r.Context(), in)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"templates": toTemplateSummaryBodies(templates)})
@@ -36,7 +36,7 @@ func (s *Server) handleGetTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	t, err := s.templateService.Get(r.Context(), id, false)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toTemplateBody(t))
@@ -77,7 +77,7 @@ func (s *Server) handleAdminGetTemplate(w http.ResponseWriter, r *http.Request) 
 	}
 	t, err := s.templateService.Get(r.Context(), id, true)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toTemplateBody(t))
@@ -86,7 +86,7 @@ func (s *Server) handleAdminGetTemplate(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleAdminListTemplates(w http.ResponseWriter, r *http.Request) {
 	templates, err := s.templateService.List(r.Context(), service.TemplateListInput{ForAdmin: true})
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"templates": toTemplateBodies(templates)})
@@ -101,7 +101,7 @@ func (s *Server) handleAdminCreateTemplate(w http.ResponseWriter, r *http.Reques
 	actor, _ := userFromContext(r.Context())
 	t, err := s.templateService.Create(r.Context(), req.toInput(), actor.ID)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, toTemplateBody(t))
@@ -120,7 +120,7 @@ func (s *Server) handleAdminUpdateTemplate(w http.ResponseWriter, r *http.Reques
 	actor, _ := userFromContext(r.Context())
 	t, err := s.templateService.Update(r.Context(), id, req.toInput(), actor.ID)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toTemplateBody(t))
@@ -132,7 +132,7 @@ func (s *Server) handleAdminDeactivateTemplate(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if err := s.templateService.Deactivate(r.Context(), id); err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

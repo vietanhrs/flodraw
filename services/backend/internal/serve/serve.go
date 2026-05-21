@@ -14,12 +14,19 @@ import (
 	"net/http"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/vietanhrs/flodraw/services/backend/internal/config"
+	"github.com/vietanhrs/flodraw/services/backend/internal/observability"
 	"github.com/vietanhrs/flodraw/services/backend/internal/server"
 )
 
@@ -34,16 +41,33 @@ type BuildInfo struct {
 // probes, and graceful shutdown. REST and WebSocket routes are mounted from
 // the server package.
 type Server struct {
-	cfg    *config.Config
-	logger *slog.Logger
-	api    *server.Server
-	build  BuildInfo
+	cfg     *config.Config
+	logger  *slog.Logger
+	api     *server.Server
+	build   BuildInfo
+	metrics *observability.Metrics
+	pool    *pgxpool.Pool
 }
 
-// New constructs a Server with the resolved config, logger, REST API, and
-// build metadata for the /version endpoint.
-func New(cfg *config.Config, logger *slog.Logger, api *server.Server, build BuildInfo) *Server {
-	return &Server{cfg: cfg, logger: logger, api: api, build: build}
+// New constructs a Server with the resolved config, logger, REST API, build
+// metadata for the /version endpoint, Prometheus metrics (mounted at
+// /metrics), and the DB pool used by the /readyz probe.
+func New(
+	cfg *config.Config,
+	logger *slog.Logger,
+	api *server.Server,
+	build BuildInfo,
+	metrics *observability.Metrics,
+	pool *pgxpool.Pool,
+) *Server {
+	return &Server{
+		cfg:     cfg,
+		logger:  logger,
+		api:     api,
+		build:   build,
+		metrics: metrics,
+		pool:    pool,
+	}
 }
 
 // Run starts the listener and blocks until ctx is canceled, at which point it
@@ -51,14 +75,31 @@ func New(cfg *config.Config, logger *slog.Logger, api *server.Server, build Buil
 func (s *Server) Run(ctx context.Context) error {
 	mux := chi.NewRouter()
 
+	// Middleware order matters:
+	//   RequestID  → seeds chi's request id (read by tracing + logger).
+	//   tracing    → extracts/creates the OTel span before logging so the
+	//                trace/span ids are available to the request logger.
+	//   logger     → installs a request-scoped *slog.Logger on ctx with
+	//                request_id + trace_id, so any downstream code that
+	//                calls observability.LoggerFromContext picks it up.
+	//   metrics    → counts requests and observes latencies once chi has
+	//                routed (so the "route" label is the pattern, not the
+	//                concrete path).
+	//   CORS, recoverer round out the stack.
 	mux.Use(middleware.RequestID)
+	mux.Use(s.tracingMiddleware())
+	mux.Use(s.loggerMiddleware())
 	mux.Use(s.corsMiddleware())
+	mux.Use(s.metricsMiddleware())
 	mux.Use(s.requestLogger())
 	mux.Use(s.recoverer())
 
 	mux.Get("/healthz", s.handleHealthz)
 	mux.Get("/readyz", s.handleReadyz)
 	mux.Get("/version", s.handleVersion)
+	if s.metrics != nil {
+		mux.Handle("/metrics", s.metrics.Handler())
+	}
 
 	s.api.Mount(mux)
 
@@ -101,8 +142,27 @@ func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-func (s *Server) handleReadyz(w http.ResponseWriter, _ *http.Request) {
-	// Until repository/auth/realtime probes exist, readiness mirrors liveness.
+// handleReadyz reports 200 only when the backend can serve traffic. The
+// only dependency we hard-require is Postgres — a failed ping means
+// queries will fail, so we should not advertise readiness. The probe is
+// bounded so a hung pool cannot stall the load balancer's health check.
+func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
+	if s.pool == nil {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+		return
+	}
+	pingCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := s.pool.Ping(pingCtx); err != nil {
+		observability.LoggerFromContext(r.Context()).Warn("readiness probe failed",
+			slog.String("dependency", "postgres"),
+			slog.Any("error", err))
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+			"status": "unready",
+			"reason": "database_unreachable",
+		})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 }
 
@@ -115,6 +175,89 @@ func (s *Server) handleVersion(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
+// tracingMiddleware starts an OpenTelemetry server span for every request.
+// W3C tracecontext is extracted from inbound headers if present (so a
+// frontend or upstream gateway can propagate a trace into us) and a fresh
+// trace is started otherwise. The span name is just the HTTP method —
+// chi's route pattern isn't known yet at this point in the chain and
+// per-path span names blow up backend cardinality.
+func (s *Server) tracingMiddleware() func(http.Handler) http.Handler {
+	tracer := otel.Tracer(observability.TracerName)
+	propagator := otel.GetTextMapPropagator()
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := propagator.Extract(r.Context(), propagation.HeaderCarrier(r.Header))
+			ctx, span := tracer.Start(ctx, "HTTP "+r.Method,
+				trace.WithSpanKind(trace.SpanKindServer),
+				trace.WithAttributes(
+					attribute.String("http.method", r.Method),
+					attribute.String("http.target", r.URL.Path),
+				),
+			)
+			defer span.End()
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+// loggerMiddleware installs a request-scoped *slog.Logger on the context.
+// Downstream code retrieves it with observability.LoggerFromContext; the
+// session loader middleware (in package server) further enriches it with
+// user_id once a session is resolved.
+func (s *Server) loggerMiddleware() func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			attrs := []slog.Attr{
+				slog.String("request_id", middleware.GetReqID(r.Context())),
+			}
+			if sc := trace.SpanContextFromContext(r.Context()); sc.IsValid() {
+				attrs = append(attrs,
+					slog.String("trace_id", sc.TraceID().String()),
+					slog.String("span_id", sc.SpanID().String()),
+				)
+			}
+			ctx := observability.AppendLoggerAttrs(
+				observability.WithLogger(r.Context(), s.logger),
+				attrs...,
+			)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+// metricsMiddleware records a request counter and a duration histogram per
+// (method, route pattern, status code). The route pattern is read from
+// chi's RouteContext AFTER ServeHTTP so the label is the matched template
+// (e.g. /v1/pages/{pageID}) rather than the concrete path — concrete
+// paths would explode label cardinality.
+func (s *Server) metricsMiddleware() func(http.Handler) http.Handler {
+	if s.metrics == nil {
+		return func(next http.Handler) http.Handler { return next }
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			start := time.Now()
+			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+			next.ServeHTTP(ww, r)
+			route := chi.RouteContext(r.Context()).RoutePattern()
+			if route == "" {
+				route = "unmatched"
+			}
+			labels := prometheusLabels(r.Method, route, ww.Status())
+			s.metrics.HTTPRequestsTotal.With(labels).Inc()
+			s.metrics.HTTPRequestDurationSeconds.With(labels).Observe(time.Since(start).Seconds())
+		})
+	}
+}
+
+func prometheusLabels(method, route string, status int) map[string]string {
+	return map[string]string{
+		"method": method,
+		"route":  route,
+		"status": strconv.Itoa(status),
+	}
+}
+
 func (s *Server) requestLogger() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -122,13 +265,12 @@ func (s *Server) requestLogger() func(http.Handler) http.Handler {
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			next.ServeHTTP(ww, r)
 
-			s.logger.LogAttrs(r.Context(), slog.LevelInfo, "http request",
+			observability.LoggerFromContext(r.Context()).LogAttrs(r.Context(), slog.LevelInfo, "http request",
 				slog.String("method", r.Method),
 				slog.String("path", r.URL.Path),
 				slog.Int("status", ww.Status()),
 				slog.Int("bytes", ww.BytesWritten()),
 				slog.Duration("duration", time.Since(start)),
-				slog.String("request_id", middleware.GetReqID(r.Context())),
 			)
 		})
 	}
@@ -139,10 +281,9 @@ func (s *Server) recoverer() func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			defer func() {
 				if rec := recover(); rec != nil {
-					s.logger.Error("panic recovered",
+					observability.LoggerFromContext(r.Context()).Error("panic recovered",
 						slog.Any("panic", rec),
 						slog.String("stack", string(debug.Stack())),
-						slog.String("request_id", middleware.GetReqID(r.Context())),
 					)
 					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal_error"})
 				}

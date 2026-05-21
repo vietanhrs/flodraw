@@ -15,7 +15,7 @@ import (
 func (s *Server) handleListCategories(w http.ResponseWriter, r *http.Request) {
 	cats, err := s.categoryService.List(r.Context(), false)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"categories": toCategoryBodies(cats)})
@@ -33,7 +33,7 @@ type upsertCategoryRequest struct {
 func (s *Server) handleAdminListCategories(w http.ResponseWriter, r *http.Request) {
 	cats, err := s.categoryService.List(r.Context(), true)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"categories": toCategoryBodies(cats)})
@@ -49,7 +49,7 @@ func (s *Server) handleAdminCreateCategory(w http.ResponseWriter, r *http.Reques
 		Slug: req.Slug, Name: req.Name, SortOrder: req.SortOrder, IsActive: req.IsActive,
 	})
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, toCategoryBody(cat))
@@ -69,7 +69,7 @@ func (s *Server) handleAdminUpdateCategory(w http.ResponseWriter, r *http.Reques
 		Slug: req.Slug, Name: req.Name, SortOrder: req.SortOrder, IsActive: req.IsActive,
 	})
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toCategoryBody(cat))
@@ -81,7 +81,7 @@ func (s *Server) handleAdminDeactivateCategory(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if err := s.categoryService.Deactivate(r.Context(), id); err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

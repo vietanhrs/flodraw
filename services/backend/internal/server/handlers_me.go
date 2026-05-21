@@ -6,7 +6,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	user, _ := userFromContext(r.Context())
 	me, err := s.userService.GetMe(r.Context(), user.ID)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, meResponse{
