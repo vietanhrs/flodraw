@@ -152,7 +152,7 @@ func (h *Hub) SetReauthInterval(d time.Duration) { h.reauthInterval = d }
 
 // SetMaxConnsPerRoom overrides the per-page connection cap.
 //
-// NOT runtime-safe: read in getOrCreateRoom without synchronisation.
+// NOT runtime-safe: read in joinOrCreateRoom without synchronisation.
 // Same startup-only contract as SetReauthInterval. Mainly for tests
 // that want to exercise the room-full path with a small cap.
 func (h *Hub) SetMaxConnsPerRoom(n int) {
@@ -301,14 +301,32 @@ func (h *Hub) sweepIdleRooms() {
 	h.mu.Unlock()
 }
 
-// getOrCreateRoom returns the room for pageID, creating it lazily. The
-// onEmpty callback removes the room from the registry under the same lock
-// so a brand-new joiner cannot race a teardown.
-func (h *Hub) getOrCreateRoom(pageID uuid.UUID) *Room {
+// joinOrCreateRoom attaches conn to the room for pageID, creating the
+// room lazily if needed. Returns the room (nil iff outcome != addOK) and
+// the addOutcome for the caller to render an error envelope.
+//
+// Atomicity matters here: the previous two-step "get-or-create then
+// room.add" sequence left a window where a fresh room sat in h.rooms
+// with size() == 0 between creation and the first add. The idle-room
+// sweeper (sweepIdleRooms) and the onEmpty callback both treat
+// size() == 0 as "drop this room", so a sweep tick interleaved between
+// create and add would unregister a room that already had a connection
+// about to join. The next client for the same page would create a
+// fresh room and split presence — the original conn would never see
+// peer broadcasts again.
+//
+// Fix: when creating a new room, pre-add the conn under h.mu BEFORE
+// publishing it into h.rooms. Other goroutines can only observe the
+// room once it already has size() >= 1, so the sweeper never sees a
+// zero-conn fresh room. The pre-add for a brand-new room is
+// uncontested (no other goroutine holds a pointer yet) and is
+// guaranteed to return addOK (size 0 < maxConns, empty conn map), but
+// we still check defensively in case a future Room invariant changes.
+func (h *Hub) joinOrCreateRoom(pageID uuid.UUID, conn *Conn) (*Room, addOutcome) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	if r, ok := h.rooms[pageID]; ok {
-		return r
+		h.mu.Unlock()
+		return r, r.add(conn)
 	}
 	r := newRoom(pageID, func() {
 		h.mu.Lock()
@@ -323,8 +341,17 @@ func (h *Hub) getOrCreateRoom(pageID uuid.UUID) *Room {
 	if h.maxConnsPerRoom > 0 {
 		r.maxConns = h.maxConnsPerRoom
 	}
+	outcome := r.add(conn)
+	if outcome != addOK {
+		// Should be unreachable for a fresh room. Don't publish a
+		// half-baked entry; surface the outcome so Serve can close
+		// cleanly.
+		h.mu.Unlock()
+		return nil, outcome
+	}
 	h.rooms[pageID] = r
-	return r
+	h.mu.Unlock()
+	return r, addOK
 }
 
 // Serve attaches an already-accepted websocket to the page's room and runs
@@ -338,9 +365,8 @@ func (h *Hub) Serve(ctx context.Context, ws *websocket.Conn, pageID uuid.UUID, u
 	if h.msgRate > 0 && h.msgBurst > 0 {
 		conn.limiter = rate.NewLimiter(h.msgRate, h.msgBurst)
 	}
-	room := h.getOrCreateRoom(pageID)
-
-	switch room.add(conn) {
+	room, outcome := h.joinOrCreateRoom(pageID, conn)
+	switch outcome {
 	case addAtCap:
 		// Synchronously deliver an error frame before closing. We have
 		// not started the write pump yet, so write to the ws directly.
