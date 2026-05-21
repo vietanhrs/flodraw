@@ -17,9 +17,14 @@ const defaultMaxConnsPerRoom = 16
 // docs/technical-design.md "Realtime Collaboration Design".
 //
 // Locking model:
-//   - mu protects the conn-set (this.conns) AND the per-connection
-//     join-state fields (Conn.joined, Conn.displayName, Conn.color,
-//     Conn.awareness). See Conn's field-synchronization docstring.
+//   - mu is a sync.RWMutex. It protects the conn-set (this.conns) AND the
+//     per-connection join-state fields (Conn.joined, Conn.displayName,
+//     Conn.color, Conn.awareness). See Conn's field-synchronization
+//     docstring. Read paths (size, isJoined, presences, broadcast) take
+//     RLock; mutators (add, remove, markJoined, setClientMetadata,
+//     setAwareness) take Lock. Read-heavy paths (broadcast under load)
+//     no longer serialize behind every writer; the per-room blast radius
+//     of a hot writer shrinks accordingly.
 //   - historyMu serializes join replay with persisted doc-update append
 //     and broadcast, so a catch-up client cannot miss or duplicate live
 //     updates. handleJoin holds it for the entire snapshot + enqueue +
@@ -29,7 +34,7 @@ type Room struct {
 	pageID   uuid.UUID
 	maxConns int
 
-	mu        sync.Mutex
+	mu        sync.RWMutex
 	historyMu sync.Mutex
 	conns     map[string]*Conn
 
@@ -101,18 +106,19 @@ func (r *Room) remove(connectionID string) (removed, wasJoined bool) {
 }
 
 // size reports the current connection count. Used by tests and the
-// IsRoomActive probe via the hub.
+// IsRoomActive probe via the hub. Read-only — takes RLock so concurrent
+// IsRoomActive probes and broadcasts can run alongside.
 func (r *Room) size() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	return len(r.conns)
 }
 
 // isJoined reads the joined flag under the room lock. Used by message
 // handlers so the check does not race the writer in markJoined.
 func (r *Room) isJoined(id string) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	c, ok := r.conns[id]
 	return ok && c.joined
 }
@@ -163,9 +169,13 @@ func (r *Room) setAwareness(id string, awareness json.RawMessage) bool {
 // presences returns a snapshot of joined presences excluding exceptID.
 // Connections that have not yet sent MsgTypeJoin are skipped so newcomers
 // don't see ghosts. The viewer of the list never appears in their own list.
+//
+// Read-only — takes RLock. Concurrent presence calls + broadcasts can
+// proceed in parallel; only a writer (add/remove/markJoined/setAwareness)
+// serializes them.
 func (r *Room) presences(exceptID string) []Presence {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	out := make([]Presence, 0, len(r.conns))
 	for _, c := range r.conns {
 		if !c.joined || c.id == exceptID {
@@ -178,8 +188,13 @@ func (r *Room) presences(exceptID string) []Presence {
 
 // broadcast enqueues msg on every joined connection except exceptID. Used
 // for doc-update fan-out and awareness/leave/join announcements.
+//
+// The target slice is built under RLock and the actual enqueue happens
+// outside the lock — a slow consumer would otherwise stall the whole
+// room while it gets force-closed. RLock means concurrent broadcasts
+// fan out in parallel; only adds/removes/markJoined serialize them.
 func (r *Room) broadcast(msg ServerMessage, exceptID string) {
-	r.mu.Lock()
+	r.mu.RLock()
 	targets := make([]*Conn, 0, len(r.conns))
 	for _, c := range r.conns {
 		if c.id == exceptID || !c.joined {
@@ -187,9 +202,7 @@ func (r *Room) broadcast(msg ServerMessage, exceptID string) {
 		}
 		targets = append(targets, c)
 	}
-	r.mu.Unlock()
-	// enqueue outside the lock — a slow consumer would otherwise stall
-	// the whole room while it gets force-closed.
+	r.mu.RUnlock()
 	for _, c := range targets {
 		c.enqueue(msg)
 	}
