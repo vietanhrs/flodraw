@@ -22,15 +22,6 @@ type Querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// DBExecutor is a Querier that can also start transactions. *pgxpool.Pool
-// satisfies it; pgx.BeginFunc accepts anything with this Begin signature
-// so the realtime hub can hold a DBExecutor instead of a concrete pool
-// and tests can substitute a fake that wraps a Querier with a stub Begin.
-type DBExecutor interface {
-	Querier
-	Begin(ctx context.Context) (pgx.Tx, error)
-}
-
 // ErrNotFound is returned when a SELECT finds no rows.
 var ErrNotFound = errors.New("repository: not found")
 

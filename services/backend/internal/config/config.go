@@ -73,21 +73,12 @@ type CookieConfig struct {
 
 // Argon2Config exposes argon2id parameters so they can be tuned per
 // environment. Defaults follow OWASP guidance (2023).
-//
-// HashConcurrency bounds how many argon2id Hash/Verify calls can run at
-// once across the process. Each call allocates MemoryKiB and spins up
-// Parallelism worker threads, so unbounded concurrency under a login
-// flood would either OOM the process or thrash all CPU cores. A small
-// cap (default 4) makes excess requests queue on a semaphore — they
-// block on Acquire bounded by request ctx, so callers still see a clean
-// ctx-deadline error if the queue grows past the request timeout.
 type Argon2Config struct {
-	MemoryKiB       uint32 `mapstructure:"memory-kib"`
-	Iterations      uint32 `mapstructure:"iterations"`
-	Parallelism     uint8  `mapstructure:"parallelism"`
-	SaltLen         uint32 `mapstructure:"salt-len"`
-	KeyLen          uint32 `mapstructure:"key-len"`
-	HashConcurrency int    `mapstructure:"hash-concurrency"`
+	MemoryKiB   uint32 `mapstructure:"memory-kib"`
+	Iterations  uint32 `mapstructure:"iterations"`
+	Parallelism uint8  `mapstructure:"parallelism"`
+	SaltLen     uint32 `mapstructure:"salt-len"`
+	KeyLen      uint32 `mapstructure:"key-len"`
 }
 
 // SameSiteMode returns the parsed http.SameSite value for the cookie config.
@@ -146,9 +137,6 @@ func setDefaults() {
 	viper.SetDefault("auth.argon2.parallelism", uint8(4))
 	viper.SetDefault("auth.argon2.salt-len", uint32(16))
 	viper.SetDefault("auth.argon2.key-len", uint32(32))
-	// 4 concurrent hashes ≈ 256 MiB resident at the default 64 MiB
-	// MemoryKiB — safe on a 1 GiB-memory pod. Tune up on bigger boxes.
-	viper.SetDefault("auth.argon2.hash-concurrency", 4)
 }
 
 func (c *Config) validate() error {
@@ -188,9 +176,6 @@ func (c *Config) validate() error {
 	}
 	if c.Auth.PasswordMinLen < 8 {
 		return fmt.Errorf("auth.password-min-len must be at least 8")
-	}
-	if c.Auth.Argon2.HashConcurrency < 1 {
-		return fmt.Errorf("auth.argon2.hash-concurrency must be >= 1")
 	}
 	switch strings.ToLower(c.Auth.Cookie.SameSite) {
 	case "lax", "strict", "none":
