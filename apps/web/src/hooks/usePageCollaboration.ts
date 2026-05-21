@@ -162,6 +162,7 @@ export const usePageCollaboration = ({
       })
       void promise.catch(() => undefined)
       const timeoutId = window.setTimeout(() => {
+        pendingAcksRef.current.delete(clientUpdateId)
         rejectAck(new Error('Timed out waiting for collaboration update ack.'))
       }, ACK_TIMEOUT_MS)
       pendingAcksRef.current.set(clientUpdateId, {
