@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -60,19 +61,43 @@ func runServe(parentCtx context.Context) error {
 		return err
 	}
 
+	// Install the OpenTelemetry tracer + W3C propagator globally. No
+	// exporter is configured: spans are still created and trace ids
+	// flow through context (and into logs), but nothing leaves the
+	// process. Wiring an exporter later only touches SetupTracer.
+	tracerShutdown, err := observability.SetupTracer(ctx, "flodraw-backend", version)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := tracerShutdown(shutdownCtx); err != nil {
+			logger.Warn("tracer shutdown error", slog.Any("error", err))
+		}
+	}()
+
+	metrics := observability.NewMetrics()
+
 	pool, err := database.NewPool(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
 	logger.Info("database pool ready", slog.Int("max_conns", int(cfg.Database.MaxConns)))
+	metrics.RegisterPGXPool(pool)
 
 	injector := do.New()
-	defer func() { _ = injector.Shutdown() }()
+	defer func() {
+		if err := injector.Shutdown(); err != nil {
+			logger.Warn("dependency injector shutdown error", slog.Any("error", err))
+		}
+	}()
 
 	do.ProvideValue(injector, cfg)
 	do.ProvideValue(injector, logger)
 	do.ProvideValue(injector, pool)
+	do.ProvideValue(injector, metrics)
 
 	registerAuthGraph(injector)
 	registerHTTP(injector)
@@ -218,6 +243,11 @@ func registerHTTP(injector do.Injector) {
 		// Page PATCH gates on whether a room is active for the page;
 		// wire the hub into PageService so the 409 fires immediately.
 		pageSvc.SetRealtimeProbe(hub)
+		// Wire the metrics collectors so /metrics exposes the live
+		// room/connection counts and per-message-type frame counters.
+		metrics := do.MustInvoke[*observability.Metrics](i)
+		metrics.RegisterRealtimeStats(hub.Stats)
+		hub.SetFrameObserver(metrics)
 		return hub, nil
 	})
 	do.Provide(injector, func(i do.Injector) (*server.Server, error) {
@@ -241,6 +271,8 @@ func registerHTTP(injector do.Injector) {
 			do.MustInvoke[*slog.Logger](i),
 			do.MustInvoke[*server.Server](i),
 			serve.BuildInfo{Version: version, Commit: commit, Date: date},
+			do.MustInvoke[*observability.Metrics](i),
+			do.MustInvoke[*pgxpool.Pool](i),
 		), nil
 	})
 }

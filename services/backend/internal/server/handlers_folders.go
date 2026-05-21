@@ -30,7 +30,7 @@ func (s *Server) handleListFolders(w http.ResponseWriter, r *http.Request) {
 	actor, _ := userFromContext(r.Context())
 	folders, err := s.folderService.ListFolders(r.Context(), teamID, actor.ID)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"folders": toFolders(folders)})
@@ -51,7 +51,7 @@ func (s *Server) handleCreateFolder(w http.ResponseWriter, r *http.Request) {
 		TeamID: req.TeamID, Name: req.Name,
 	}, actor.ID)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, toFolder(folder))
@@ -65,7 +65,7 @@ func (s *Server) handleGetFolder(w http.ResponseWriter, r *http.Request) {
 	actor, _ := userFromContext(r.Context())
 	detail, err := s.folderService.GetFolderDetail(r.Context(), id, actor.ID, s.pageService)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, folderDetailBody{
@@ -87,7 +87,7 @@ func (s *Server) handleRenameFolder(w http.ResponseWriter, r *http.Request) {
 	actor, _ := userFromContext(r.Context())
 	folder, err := s.folderService.RenameFolder(r.Context(), id, req.Name, actor.ID)
 	if err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toFolder(folder))
@@ -100,7 +100,7 @@ func (s *Server) handleDeleteFolder(w http.ResponseWriter, r *http.Request) {
 	}
 	actor, _ := userFromContext(r.Context())
 	if err := s.folderService.DeleteFolder(r.Context(), id, actor.ID); err != nil {
-		writeServiceError(w, s.logger, err)
+		writeServiceError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

@@ -2,15 +2,21 @@ package server
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 
 	"github.com/vietanhrs/flodraw/services/backend/internal/auth"
+	"github.com/vietanhrs/flodraw/services/backend/internal/observability"
 	"github.com/vietanhrs/flodraw/services/backend/internal/service"
 )
 
 // sessionLoader reads the session cookie and, if valid, attaches the session
 // and user to the request context. Missing or invalid cookies are silent —
 // downstream middleware decides whether auth is required.
+//
+// When a session resolves, the request-scoped logger installed by the
+// serve layer is enriched with user_id and session_id so any subsequent
+// log line (handler, service, recoverer) carries who the request was for.
 func (s *Server) sessionLoader(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cookie, err := r.Cookie(s.cfg.Auth.Cookie.Name)
@@ -26,11 +32,15 @@ func (s *Server) sessionLoader(next http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
-			writeServiceError(w, s.logger, err)
+			writeServiceError(w, r, err)
 			return
 		}
 		ctx := withSession(r.Context(), sess)
 		ctx = withUser(ctx, user)
+		ctx = observability.WithAttrs(ctx,
+			slog.String("user_id", user.ID.String()),
+			slog.String("session_id", sess.ID.String()),
+		)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -57,7 +67,7 @@ func (s *Server) requireAdmin(next http.Handler) http.Handler {
 		}
 		isAdmin, err := s.userService.IsAdmin(r.Context(), user.ID)
 		if err != nil {
-			writeServiceError(w, s.logger, err)
+			writeServiceError(w, r, err)
 			return
 		}
 		if !isAdmin {

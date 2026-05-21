@@ -85,6 +85,10 @@ type Hub struct {
 	msgRate  rate.Limit
 	msgBurst int
 
+	// frameObserver, when non-nil, is notified once per inbound frame.
+	// Wired by SetFrameObserver from cmd; nil in tests by default.
+	frameObserver FrameObserver
+
 	mu    sync.RWMutex
 	rooms map[uuid.UUID]*Room
 }
@@ -142,6 +146,36 @@ func (h *Hub) IsRoomActive(pageID uuid.UUID) bool {
 		return false
 	}
 	return r.size() > 0
+}
+
+// Stats returns a snapshot of (rooms, connections) for the metrics
+// exporter. Lock-order: h.mu (read) then r.mu via size(); matches every
+// other read path in the hub.
+func (h *Hub) Stats() (rooms int, connections int) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	rooms = len(h.rooms)
+	for _, r := range h.rooms {
+		connections += r.size()
+	}
+	return rooms, connections
+}
+
+// FrameObserver receives one call per inbound websocket frame, tagged
+// with the client message type. Implemented by observability.Metrics in
+// production; nil-safe so tests can run without metrics.
+type FrameObserver interface {
+	ObserveFrame(msgType string)
+}
+
+// SetFrameObserver wires an observer for inbound frame counts. Called
+// once at startup, before Serve is reached; not safe to swap at runtime.
+func (h *Hub) SetFrameObserver(o FrameObserver) { h.frameObserver = o }
+
+func (h *Hub) observeFrame(msgType string) {
+	if h.frameObserver != nil {
+		h.frameObserver.ObserveFrame(msgType)
+	}
 }
 
 // getOrCreateRoom returns the room for pageID, creating it lazily. The
@@ -328,6 +362,13 @@ func (h *Hub) runReadLoop(ctx context.Context, room *Room, conn *Conn, pageID uu
 			return frameErr
 		}
 
+		// Observe the frame BEFORE the rate limiter so the metric
+		// counts every frame the hub actually parses, including ones
+		// the limiter subsequently drops. Without this, a flooding
+		// client looks idle in /metrics while the server is burning
+		// CPU on rate_limited error envelopes.
+		h.observeFrame(frameTypeLabel(msg, frameErr))
+
 		// Skip rate limiting for clean Leave — it ends the session.
 		if frameErr != nil || msg.Type != MsgTypeLeave {
 			if conn.limiter != nil && !conn.limiter.Allow() {
@@ -360,6 +401,22 @@ func (h *Hub) runReadLoop(ctx context.Context, room *Room, conn *Conn, pageID uu
 		default:
 			conn.writeError(ErrCodeInvalidMessage, "unknown message type")
 		}
+	}
+}
+
+// frameTypeLabel returns the value used for the "type" label on the
+// flodraw_realtime_frames_total counter. "invalid" covers malformed JSON
+// and binary frames (errInvalidFrame); "unknown" covers parseable frames
+// whose Type field is empty or not in the known set.
+func frameTypeLabel(msg ClientMessage, frameErr error) string {
+	if frameErr != nil {
+		return "invalid"
+	}
+	switch msg.Type {
+	case MsgTypeJoin, MsgTypeAwareness, MsgTypeDocUpdate, MsgTypeLeave:
+		return msg.Type
+	default:
+		return "unknown"
 	}
 }
 
