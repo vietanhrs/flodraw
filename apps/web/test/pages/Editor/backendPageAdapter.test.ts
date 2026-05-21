@@ -52,8 +52,10 @@ describe('backend page adapter', () => {
       editorPageToBackendPageData({
         title: 'Editor title',
         backgroundColor: '#ffffff',
+        paddingX: 0,
+        paddingY: 0,
         rows: [],
       }),
-    ).toEqual({ backgroundColor: '#ffffff', rows: [] })
+    ).toEqual({ backgroundColor: '#ffffff', paddingX: 0, paddingY: 0, rows: [] })
   })
 })
