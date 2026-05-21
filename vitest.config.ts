@@ -37,6 +37,18 @@ export default defineConfig({
           new URL('./packages/contracts/src/index.ts', import.meta.url),
         ),
       },
+      {
+        find: '@src',
+        replacement: fileURLToPath(
+          new URL('./apps/web/src', import.meta.url),
+        ),
+      },
+      {
+        find: '@test',
+        replacement: fileURLToPath(
+          new URL('./apps/web/test', import.meta.url),
+        ),
+      },
       { find: /^react$/, replacement: reactPath },
       { find: /^react\/(.*)$/, replacement: `${reactPath}/$1.js` },
       { find: /^react-dom$/, replacement: reactDomPath },
@@ -46,7 +58,7 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
-    setupFiles: ['./apps/admin/src/test/setup.ts'],
+    setupFiles: ['./apps/admin/src/test/setup.ts', './apps/web/test/setup.ts'],
     globals: true,
     deps: {
       optimizer: {
@@ -68,10 +80,16 @@ export default defineConfig({
         'apps/admin/src/components/**/*.{ts,tsx}',
         'apps/admin/src/pages/CategoriesPage.tsx',
         'apps/admin/src/pages/TemplatesPage.tsx',
+        'apps/web/src/services/**/*.{ts,tsx}',
+        'apps/web/src/hooks/useWorkspace.ts',
+        'apps/web/src/state/workspaceStore.ts',
+        'apps/web/src/pages/Editor/backendPageAdapter.ts',
+        'apps/web/src/pages/Templates/templateCategories.ts',
       ],
       exclude: [
         '**/*.test.{ts,tsx}',
         'apps/admin/src/test/**',
+        'apps/web/test/**',
       ],
       thresholds: {
         lines: 80,

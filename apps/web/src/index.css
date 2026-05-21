@@ -1,0 +1,279 @@
+/* Global base styles — no Tailwind, no third-party CSS frameworks.
+   Colour and shadow tokens come from @flodesk/grain CSS variables. */
+
+@font-face {
+  font-family: "Flodesk Sans";
+  src: url("/fonts/flodesk-sans-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Flodesk Sans";
+  src: url("/fonts/flodesk-sans-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Flodesk FlotesqueGX";
+  src: url("/fonts/flodesk-flotesquegx-400.ttf") format("truetype");
+  font-weight: 0 100;
+  font-style: normal;
+  font-display: swap;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  --fd-color-readable-muted: #6f6966;
+
+  font-family: "Flodesk Sans", "Helvetica Neue", Arial, sans-serif;
+  color: var(--grn-color-content);
+  background: var(--grn-color-background);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ─── Flodesk wordmark (variable-weight TTF, sweep animation) ───────────── */
+
+.flodesk-logo {
+  display: inline-flex;
+  font-family: "Flodesk FlotesqueGX", "Helvetica Neue", Arial, sans-serif;
+  font-size: 22px; /* h3 token */
+  line-height: 1;
+  letter-spacing: 0.04em;
+  text-transform: lowercase;
+  text-decoration: none;
+  color: inherit;
+}
+
+@media (min-width: 1024px) {
+  .flodesk-logo {
+    font-size: 18px;
+  }
+}
+
+.flodesk-logo__letter {
+  display: inline-block;
+  font-weight: 0;
+  font-variation-settings: "wght" 0;
+  will-change: font-variation-settings;
+}
+
+.flodesk-logo:hover .flodesk-logo__letter,
+.flodesk-logo:focus-visible .flodesk-logo__letter {
+  animation: flodesk-logo-weight-sweep 560ms ease-in-out;
+  animation-delay: var(--flodesk-delay, 0ms);
+}
+
+@keyframes flodesk-logo-weight-sweep {
+  0%,
+  100% {
+    font-weight: 0;
+    font-variation-settings: "wght" 0;
+  }
+  50% {
+    font-weight: 100;
+    font-variation-settings: "wght" 100;
+  }
+}
+
+/* ─── Route loading shell ───────────────────────────────────────────────── */
+
+.route-fallback {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 32px;
+  padding: 32px;
+  background: var(--grn-color-background2);
+  color: var(--grn-color-shade13);
+}
+
+.route-fallback__logo {
+  font-family: "Flodesk FlotesqueGX", "Helvetica Neue", Arial, sans-serif;
+  font-size: 22px;
+  line-height: 1;
+  letter-spacing: 0.04em;
+}
+
+.route-fallback__panel {
+  width: min(320px, 80vw);
+  padding: 20px;
+  border: 1px solid var(--grn-color-border);
+  border-radius: 8px;
+  background: var(--grn-color-background);
+  box-shadow: var(--grn-shadow-s);
+}
+
+.route-fallback__line,
+.route-fallback__block {
+  border-radius: 999px;
+  background: var(--grn-color-shade3);
+}
+
+.route-fallback__line {
+  width: 64%;
+  height: 12px;
+  margin-top: 10px;
+}
+
+.route-fallback__line--wide {
+  width: 100%;
+  margin-top: 0;
+}
+
+.route-fallback__block {
+  height: 96px;
+  margin-top: 18px;
+  border-radius: 6px;
+}
+
+/* ─── Error boundary fallback page (404-style) ──────────────────────────── */
+
+.eb-shell {
+  min-height: 100vh;
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  background: var(--grn-color-shade2);
+}
+
+.eb-card {
+  width: 100%;
+  max-width: 600px;
+  margin: 0 auto;
+  padding: 0 16px;
+  text-align: center;
+  color: var(--grn-color-shade13);
+}
+
+.eb-wordmark {
+  padding-top: 78px;
+  font-size: 18px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+
+.eb-title {
+  margin: 110px 0 0;
+  font-size: 35px;
+  font-weight: 500;
+  line-height: 1.1;
+}
+
+.eb-body {
+  margin: 45px 0 0;
+  font-size: 14px;
+  font-weight: 300;
+  line-height: 1.87;
+}
+
+.eb-body a {
+  color: inherit;
+  text-decoration: underline;
+  font-weight: 400;
+}
+
+.eb-link-button {
+  color: inherit;
+  text-decoration: underline;
+  font: inherit;
+  font-weight: 400;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+/* Paper plane figure-8 animation (replicated from Flodesk's error page) */
+.paper-airplane {
+  padding: 15px;
+  margin: 45px auto;
+  max-width: 280px;
+}
+
+.paper-airplane__line {
+  margin: 0;
+  width: 50%;
+  position: relative;
+  transform-origin: center center 0;
+  animation: paper-airplane-flip 4s step-end infinite;
+  border-radius: 50%;
+}
+
+.paper-airplane__line::before {
+  content: "";
+  display: block;
+  width: 100%;
+  height: 0;
+  padding: 0 0 100%;
+}
+
+.paper-airplane__icon {
+  position: absolute;
+  top: -15px;
+  left: 50%;
+  width: 28px;
+  margin-left: -14px;
+  height: calc(50% + 15px);
+  transform-origin: center bottom 0;
+  animation: paper-airplane-roll 4s linear infinite;
+  color: var(--grn-color-shade7);
+}
+
+.paper-airplane__icon svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+@keyframes paper-airplane-roll {
+  to {
+    transform: rotate(-2turn);
+  }
+}
+
+@keyframes paper-airplane-flip {
+  37.5% {
+    transform: rotateY(0.5turn) translate(-100%);
+  }
+  87.5% {
+    transform: rotateY(0turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 1ms !important;
+  }
+
+  .flodesk-logo:hover .flodesk-logo__letter,
+  .flodesk-logo:focus-visible .flodesk-logo__letter,
+  .paper-airplane__line,
+  .paper-airplane__icon {
+    animation: none !important;
+  }
+}
