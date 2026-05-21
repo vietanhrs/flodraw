@@ -26,6 +26,7 @@ export const PagesPage = () => {
   const [searchParams, setSearchParams] = useSearchParams()
   const { teams } = useSession()
   const { activeTeam } = useActiveTeam(teams)
+  const canEdit = activeTeam ? activeTeam.role !== 'viewer' : false
   const view = searchParams.get('view') === 'folders' ? 'folders' : 'pages'
   const folderId = searchParams.get('folder')
   const published = searchParams.get('published') === 'true' ? true : undefined
@@ -67,7 +68,7 @@ export const PagesPage = () => {
   }, [pagesQuery.data, sortDescending])
 
   const makeFolder = async () => {
-    if (!activeTeam) return
+    if (!activeTeam || !canEdit) return
     const name = window.prompt('Folder name')
     if (!name?.trim()) return
     try {
@@ -79,6 +80,7 @@ export const PagesPage = () => {
   }
 
   const duplicate = async (page: PageSummary) => {
+    if (!canEdit) return
     try {
       const next = await duplicatePage(page.id, {
         title: `${page.title} copy`,
@@ -94,6 +96,7 @@ export const PagesPage = () => {
   }
 
   const remove = async (page: PageSummary) => {
+    if (!canEdit) return
     if (!window.confirm(`Delete "${page.title}"?`)) return
     try {
       await deletePage(page.id)
@@ -202,17 +205,19 @@ export const PagesPage = () => {
                 <IconRows width={16} height={16} aria-hidden="true" />
               </button>
             </div>
-            <Button
-              className="pages-new-button"
-              variant="accent"
-              size="m"
-              icon={<IconPlus width={14} height={14} />}
-              onClick={() => {
-                void navigate('/templates')
-              }}
-            >
-              New page
-            </Button>
+            {canEdit ? (
+              <Button
+                className="pages-new-button"
+                variant="accent"
+                size="m"
+                icon={<IconPlus width={14} height={14} />}
+                onClick={() => {
+                  void navigate('/templates')
+                }}
+              >
+                New page
+              </Button>
+            ) : null}
           </div>
         </div>
 
@@ -236,16 +241,18 @@ export const PagesPage = () => {
 
         {view === 'folders' ? (
           <div className="folders-grid">
-            <button
-              type="button"
-              className="folder-card folder-card--create"
-              onClick={() => {
-                void makeFolder()
-              }}
-            >
-              <IconPlus width={18} height={18} aria-hidden="true" />
-              New folder
-            </button>
+            {canEdit ? (
+              <button
+                type="button"
+                className="folder-card folder-card--create"
+                onClick={() => {
+                  void makeFolder()
+                }}
+              >
+                <IconPlus width={18} height={18} aria-hidden="true" />
+                New folder
+              </button>
+            ) : null}
             {(foldersQuery.data ?? []).map((folder) => (
               <button
                 key={folder.id}
@@ -274,26 +281,35 @@ export const PagesPage = () => {
         ) : !sortedPages.length ? (
           <EmptyState
             title="No pages yet"
-            body="Start from a blank page or pick a template."
-            actionLabel="New page"
-            onAction={() => {
-              void navigate('/templates')
-            }}
+            body={
+              canEdit
+                ? 'Start from a blank page or pick a template.'
+                : 'No pages are available in this workspace yet.'
+            }
+            actionLabel={canEdit ? 'New page' : undefined}
+            onAction={
+              canEdit
+                ? () => {
+                    void navigate('/templates')
+                  }
+                : undefined
+            }
           />
         ) : (
           <>
             <div className="pages-grid">
               {sortedPages.map((page) => (
-              <PageCard
-                key={page.id}
-                page={page}
-                onDuplicate={(nextPage) => {
-                  void duplicate(nextPage)
-                }}
-                onDelete={(nextPage) => {
-                  void remove(nextPage)
-                }}
-              />
+                <PageCard
+                  key={page.id}
+                  canEdit={canEdit}
+                  page={page}
+                  onDuplicate={(nextPage) => {
+                    void duplicate(nextPage)
+                  }}
+                  onDelete={(nextPage) => {
+                    void remove(nextPage)
+                  }}
+                />
               ))}
             </div>
             <div className="pages-pagination" aria-label="Pagination">

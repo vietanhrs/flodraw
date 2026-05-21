@@ -11,6 +11,8 @@ export type ClientCollaborationMessage =
   | {
       type: 'doc-update'
       update: string
+      pageData?: Record<string, unknown>
+      previewHtml?: string
     }
   | {
       type: 'leave'

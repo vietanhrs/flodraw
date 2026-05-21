@@ -13,7 +13,8 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
   const navigate = useNavigate()
   const logout = useLogout()
   const { user, teams } = useSession()
-  const { activeTeamId, setActiveTeamId } = useActiveTeam(teams)
+  const { activeTeam, activeTeamId, setActiveTeamId } = useActiveTeam(teams)
+  const canEdit = activeTeam ? activeTeam.role !== 'viewer' : false
 
   if (!user) return null
 
@@ -24,7 +25,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
           <FlodeskLogo to="/pages" />
           <nav className="app-nav" aria-label="Primary navigation">
             <NavLink to="/pages">Pages</NavLink>
-            <NavLink to="/templates">Templates</NavLink>
+            {canEdit ? <NavLink to="/templates">Templates</NavLink> : null}
             <a href="/pages" aria-disabled="true">
               Workflows
             </a>

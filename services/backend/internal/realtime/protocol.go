@@ -44,6 +44,8 @@ type ClientMessage struct {
 	Color       string          `json:"color,omitempty"`
 	Awareness   json.RawMessage `json:"awareness,omitempty"`
 	Update      string          `json:"update,omitempty"`
+	PageData    json.RawMessage `json:"pageData,omitempty"`
+	PreviewHTML *string         `json:"previewHtml,omitempty"`
 }
 
 // Presence is one entry of the presence-list and is also the shape used to

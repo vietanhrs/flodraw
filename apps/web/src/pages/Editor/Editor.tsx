@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { Flex, Toast } from '@flodesk/grain'
-import { ErrorState, LoadingState } from '@flodraw/ui'
+import { ErrorState, LoadingState, PublicPreview } from '@flodraw/ui'
 import { useSession } from '@flodraw/contracts'
 import { useNavigate, useParams } from 'react-router-dom'
 
@@ -20,7 +20,11 @@ import {
   useEditorActions,
   useEditorDocument,
 } from './state/EditorContext'
-import { backendPageToEditorPage } from './backendPageAdapter'
+import {
+  backendPageToEditorPage,
+  editorPageToBackendPageData,
+} from './backendPageAdapter'
+import { buildHtml } from './exporter/buildHtml'
 
 const MOBILE_EDITOR_QUERY = '(max-width: 767px)'
 const TITLE_SYNC_DELAY_MS = 600
@@ -50,7 +54,7 @@ interface EditorShellProps {
 
 const EditorShell = ({ pageRecord }: EditorShellProps) => {
   const navigate = useNavigate()
-  const { user } = useSession()
+  const { user, teams } = useSession()
   const { page } = useEditorDocument()
   const { resetTo } = useEditorActions()
   const { updatePage, publishPage, unpublishPage } = usePageMutations()
@@ -58,6 +62,8 @@ const EditorShell = ({ pageRecord }: EditorShellProps) => {
   const [feedback, setFeedback] = useState('')
   const [isPublishing, setPublishing] = useState(false)
   const lastSyncedTitleRef = useRef(pageRecord.title)
+  const pageTeam = teams.find((team) => team.id === pageRecord.teamId)
+  const canEdit = pageTeam ? pageTeam.role !== 'viewer' : false
 
   const handleRemotePage = useCallback(
     (remotePage: typeof page) => {
@@ -67,14 +73,17 @@ const EditorShell = ({ pageRecord }: EditorShellProps) => {
   )
 
   const collaboration = usePageCollaboration({
-    enabled: Boolean(user),
+    enabled: canEdit && Boolean(user),
     pageId: pageRecord.id,
     page,
     user: user ?? pageRecord.updatedBy,
     onRemotePage: handleRemotePage,
+    pageDataSnapshot: editorPageToBackendPageData,
+    previewHtmlSnapshot: buildHtml,
   })
 
   useEffect(() => {
+    if (!canEdit) return
     if (!page.title.trim()) return
     if (page.title === lastSyncedTitleRef.current) return
 
@@ -85,7 +94,42 @@ const EditorShell = ({ pageRecord }: EditorShellProps) => {
     }, TITLE_SYNC_DELAY_MS)
 
     return () => window.clearTimeout(timeout)
-  }, [page.title, pageRecord.id, updatePage])
+  }, [canEdit, page.title, pageRecord.id, updatePage])
+
+  if (!canEdit) {
+    return (
+      <Flex
+        direction="column"
+        wrap="nowrap"
+        alignItems="stretch"
+        height="100vh"
+        width="100%"
+        backgroundColor="background2"
+        className="edt-shell"
+      >
+        <Header
+          canEdit={false}
+          collaborationError={null}
+          collaborationStatus="offline"
+          collaborators={[]}
+          isCompact={isMobileEditorChrome}
+          isPublished={Boolean(pageRecord.publishedSlug)}
+          isPublishing={false}
+          pageTitle={page.title}
+          publishedUrl={pageRecord.publishedUrl}
+          onBack={() => navigate('/pages')}
+          onPublish={() => undefined}
+          onUnpublish={() => undefined}
+        />
+        <main className="edt-readonly">
+          <PublicPreview
+            previewHtml={pageRecord.previewHtml}
+            pageData={pageRecord.pageData}
+          />
+        </main>
+      </Flex>
+    )
+  }
 
   const publish = async () => {
     setPublishing(true)

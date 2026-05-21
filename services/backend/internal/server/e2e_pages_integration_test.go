@@ -39,7 +39,9 @@ func signupSession(t *testing.T, h *harness, email string) *userSession {
 	require.Equal(t, http.StatusCreated, resp.StatusCode, "signup body: %s", body)
 
 	var me struct {
-		User  struct{ ID string `json:"id"` } `json:"user"`
+		User struct {
+			ID string `json:"id"`
+		} `json:"user"`
 		Teams []struct {
 			ID   string `json:"id"`
 			Role string `json:"role"`
@@ -103,18 +105,22 @@ func TestE2E_CreatePage_FromTemplateInheritsVersion(t *testing.T) {
 	resp, body := h.do(t, admin, http.MethodPost, "/v1/admin/categories",
 		map[string]any{"slug": "tplcat", "name": "TC"}, adminHeaders)
 	must.Equal(http.StatusCreated, resp.StatusCode)
-	var cat struct{ ID string `json:"id"` }
+	var cat struct {
+		ID string `json:"id"`
+	}
 	must.NoError(json.Unmarshal(body, &cat))
 
 	resp, body = h.do(t, admin, http.MethodPost, "/v1/admin/templates", map[string]any{
 		"categoryId":             cat.ID,
 		"slug":                   "from-tpl",
 		"name":                   "Tpl",
-		"initialPageData":        mkSkeletonPageData(),
+		"initialPageData":        json.RawMessage(`{"backgroundColor":"#fff","paddingX":0,"paddingY":0,"rows":[{"id":"template-row"}]}`),
 		"initialPageDataVersion": 7,
 	}, adminHeaders)
 	must.Equal(http.StatusCreated, resp.StatusCode, body)
-	var tpl struct{ ID string `json:"id"` }
+	var tpl struct {
+		ID string `json:"id"`
+	}
 	must.NoError(json.Unmarshal(body, &tpl))
 
 	u := signupSession(t, h, "fromtpl@example.com")
@@ -126,10 +132,14 @@ func TestE2E_CreatePage_FromTemplateInheritsVersion(t *testing.T) {
 	var page struct {
 		PageDataVersion int    `json:"pageDataVersion"`
 		Title           string `json:"title"`
+		PageData        struct {
+			Rows []json.RawMessage `json:"rows"`
+		} `json:"pageData"`
 	}
 	must.NoError(json.Unmarshal(body, &page))
 	is.Equal(7, page.PageDataVersion, "template's initialPageDataVersion must carry to the new page")
 	is.Equal("From Template", page.Title)
+	is.NotEmpty(page.PageData.Rows, "templates must create editable page rows, not only preview HTML")
 }
 
 func TestE2E_CreatePage_FromDataRequiresVersion(t *testing.T) {
@@ -208,7 +218,9 @@ func TestE2E_GetPage_RequiresMembership(t *testing.T) {
 	resp, body := h.do(t, alice.client, http.MethodPost, "/v1/pages",
 		map[string]any{"teamId": alice.teamID}, alice.withCSRF())
 	must.Equal(http.StatusCreated, resp.StatusCode)
-	var p struct{ ID string `json:"id"` }
+	var p struct {
+		ID string `json:"id"`
+	}
 	must.NoError(json.Unmarshal(body, &p))
 
 	resp, _ = h.do(t, bob.client, http.MethodGet, "/v1/pages/"+p.ID, nil, nil)
@@ -224,7 +236,9 @@ func TestE2E_PatchPage_TitleOnly(t *testing.T) {
 	resp, body := h.do(t, u.client, http.MethodPost, "/v1/pages",
 		map[string]any{"teamId": u.teamID}, u.withCSRF())
 	must.Equal(http.StatusCreated, resp.StatusCode)
-	var created struct{ ID string `json:"id"` }
+	var created struct {
+		ID string `json:"id"`
+	}
 	must.NoError(json.Unmarshal(body, &created))
 
 	resp, body = h.do(t, u.client, http.MethodPatch, "/v1/pages/"+created.ID,
@@ -291,7 +305,9 @@ func TestE2E_PatchPage_VersionDowngradeRejected(t *testing.T) {
 		map[string]any{"teamId": u.teamID, "pageData": mkSkeletonPageData(), "pageDataVersion": 5},
 		u.withCSRF())
 	must.Equal(http.StatusCreated, resp.StatusCode)
-	var created struct{ ID string `json:"id"` }
+	var created struct {
+		ID string `json:"id"`
+	}
 	must.NoError(json.Unmarshal(body, &created))
 
 	resp, body = h.do(t, u.client, http.MethodPatch, "/v1/pages/"+created.ID, map[string]any{
@@ -310,7 +326,9 @@ func TestE2E_PatchPage_EmptyBodyRejected(t *testing.T) {
 	resp, body := h.do(t, u.client, http.MethodPost, "/v1/pages",
 		map[string]any{"teamId": u.teamID}, u.withCSRF())
 	must.Equal(http.StatusCreated, resp.StatusCode)
-	var created struct{ ID string `json:"id"` }
+	var created struct {
+		ID string `json:"id"`
+	}
 	must.NoError(json.Unmarshal(body, &created))
 
 	resp, body = h.do(t, u.client, http.MethodPatch, "/v1/pages/"+created.ID, map[string]any{},
@@ -328,7 +346,9 @@ func TestE2E_DeletePage_SoftDeleteHidesFromReads(t *testing.T) {
 	resp, body := h.do(t, u.client, http.MethodPost, "/v1/pages",
 		map[string]any{"teamId": u.teamID}, u.withCSRF())
 	must.Equal(http.StatusCreated, resp.StatusCode)
-	var created struct{ ID string `json:"id"` }
+	var created struct {
+		ID string `json:"id"`
+	}
 	must.NoError(json.Unmarshal(body, &created))
 
 	resp, _ = h.do(t, u.client, http.MethodDelete, "/v1/pages/"+created.ID, nil, u.withCSRF())
@@ -350,7 +370,7 @@ func TestE2E_DuplicatePage_CopiesContentAndAppendsSuffix(t *testing.T) {
 	u := signupSession(t, h, "dup@example.com")
 	resp, body := h.do(t, u.client, http.MethodPost, "/v1/pages", map[string]any{
 		"teamId": u.teamID, "title": "Source",
-		"pageData": json.RawMessage(`{"backgroundColor":"#abc","paddingX":1,"paddingY":1,"rows":[]}`),
+		"pageData":        json.RawMessage(`{"backgroundColor":"#abc","paddingX":1,"paddingY":1,"rows":[]}`),
 		"pageDataVersion": 1,
 	}, u.withCSRF())
 	must.Equal(http.StatusCreated, resp.StatusCode)
@@ -388,7 +408,9 @@ func TestE2E_PublishUnpublishAndRepublishConflict(t *testing.T) {
 		resp, body := h.do(t, u.client, http.MethodPost, "/v1/pages",
 			map[string]any{"teamId": u.teamID, "title": title}, u.withCSRF())
 		must.Equal(http.StatusCreated, resp.StatusCode, body)
-		var p struct{ ID string `json:"id"` }
+		var p struct {
+			ID string `json:"id"`
+		}
 		must.NoError(json.Unmarshal(body, &p))
 		return p.ID
 	}
@@ -458,14 +480,18 @@ func TestE2E_AddRemoveFolderLink_RejectsCrossTeam(t *testing.T) {
 	resp, body := h.do(t, alice.client, http.MethodPost, "/v1/folders",
 		map[string]any{"teamId": alice.teamID, "name": "F"}, alice.withCSRF())
 	must.Equal(http.StatusCreated, resp.StatusCode, body)
-	var f struct{ ID string `json:"id"` }
+	var f struct {
+		ID string `json:"id"`
+	}
 	must.NoError(json.Unmarshal(body, &f))
 
 	// Page in alice's team — happy path.
 	resp, body = h.do(t, alice.client, http.MethodPost, "/v1/pages",
 		map[string]any{"teamId": alice.teamID}, alice.withCSRF())
 	must.Equal(http.StatusCreated, resp.StatusCode)
-	var p struct{ ID string `json:"id"` }
+	var p struct {
+		ID string `json:"id"`
+	}
 	must.NoError(json.Unmarshal(body, &p))
 
 	resp, _ = h.do(t, alice.client, http.MethodPut,
@@ -484,7 +510,9 @@ func TestE2E_AddRemoveFolderLink_RejectsCrossTeam(t *testing.T) {
 	resp, body = h.do(t, bob.client, http.MethodPost, "/v1/folders",
 		map[string]any{"teamId": bob.teamID, "name": "BFolder"}, bob.withCSRF())
 	must.Equal(http.StatusCreated, resp.StatusCode)
-	var bobFolder struct{ ID string `json:"id"` }
+	var bobFolder struct {
+		ID string `json:"id"`
+	}
 	must.NoError(json.Unmarshal(body, &bobFolder))
 
 	// Alice tries to link her page into bob's folder — service must reject

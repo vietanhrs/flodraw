@@ -20,7 +20,7 @@ export const Templates = () => {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { teams } = useSession()
-  const { activeTeamId } = useActiveTeam(teams)
+  const { activeTeam, activeTeamId } = useActiveTeam(teams)
   const { createPage } = usePageMutations()
   const categoriesQuery = useCategories()
   const [creatingTemplateId, setCreatingTemplateId] = useState<string | null>(
@@ -79,6 +79,15 @@ export const Templates = () => {
 
   if (categoriesQuery.isLoading) {
     return <LoadingState title="Loading templates" />
+  }
+
+  if (activeTeam?.role === 'viewer') {
+    return (
+      <ErrorState
+        title="Editor access required"
+        body="Ask a workspace owner for editor access before creating pages."
+      />
+    )
   }
 
   if (categoriesQuery.error || templatesQuery.error) {

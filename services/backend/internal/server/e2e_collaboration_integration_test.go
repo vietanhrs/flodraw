@@ -168,6 +168,55 @@ func TestE2E_Collaboration_JoinAndDocUpdateBroadcast(t *testing.T) {
 	is.Equal(1, count)
 }
 
+func TestE2E_Collaboration_ProjectSnapshotBeforePublish(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+	must := require.New(t)
+
+	owner := signupSession(t, h, "project-publish@example.com")
+	pageID := makePage(t, h, owner)
+
+	c1 := dialCollab(t, h, owner, pageID)
+	writeClientMessage(t, c1, realtime.ClientMessage{Type: realtime.MsgTypeJoin})
+	_ = readServerMessage(t, c1) // joined
+	_ = readServerMessage(t, c1) // presence-list
+
+	snapshot := json.RawMessage("{\"backgroundColor\":\"#123456\",\"paddingX\":24,\"paddingY\":32,\"rows\":[{\"id\":\"projected-row\"}]}")
+	preview := "<!doctype html><html><body>projected realtime snapshot</body></html>"
+	writeClientMessage(t, c1, realtime.ClientMessage{
+		Type:        realtime.MsgTypeDocUpdate,
+		Update:      base64.StdEncoding.EncodeToString([]byte{0x10, 0x20, 0x30}),
+		PageData:    snapshot,
+		PreviewHTML: &preview,
+	})
+
+	must.Eventually(func() bool {
+		var data string
+		_ = h.pool.QueryRow(context.Background(),
+			"SELECT page_data::text FROM pages WHERE id = $1", pageID).Scan(&data)
+		return strings.Contains(data, "projected-row")
+	}, 2*time.Second, 25*time.Millisecond)
+
+	resp, body := h.do(t, owner.client, http.MethodPost, "/v1/pages/"+pageID+"/publish",
+		map[string]any{"slug": "projected-realtime"}, owner.withCSRF())
+	must.Equal(http.StatusOK, resp.StatusCode, "body: %s", body)
+
+	resp, body = h.do(t, h.client(t), http.MethodGet, "/v1/public/pages/projected-realtime", nil, nil)
+	must.Equal(http.StatusOK, resp.StatusCode, "body: %s", body)
+
+	var got struct {
+		PageData        json.RawMessage `json:"pageData"`
+		PageDataVersion int             `json:"pageDataVersion"`
+		PreviewHTML     *string         `json:"previewHtml"`
+	}
+	must.NoError(json.Unmarshal(body, &got))
+	is.Contains(string(got.PageData), "projected-row")
+	is.Greater(got.PageDataVersion, 1)
+	if is.NotNil(got.PreviewHTML) {
+		is.Contains(*got.PreviewHTML, "projected realtime snapshot")
+	}
+}
+
 func TestE2E_Collaboration_ReplaysHistoryOnJoin(t *testing.T) {
 	h := newHarness(t)
 	is := assert.New(t)

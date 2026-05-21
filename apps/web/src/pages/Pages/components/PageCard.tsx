@@ -10,6 +10,7 @@ import type { PageSummary } from '@src/types/api'
 
 interface PageCardProps {
   page: PageSummary
+  canEdit?: boolean
   onDuplicate: (page: PageSummary) => void
   onDelete: (page: PageSummary) => void
 }
@@ -26,9 +27,24 @@ const formatUpdatedAt = (value: string) =>
     'day',
   )
 
-export const PageCard = ({ page, onDuplicate, onDelete }: PageCardProps) => {
+export const PageCard = ({
+  page,
+  canEdit = true,
+  onDuplicate,
+  onDelete,
+}: PageCardProps) => {
   const navigate = useNavigate()
   const statusLabel = page.publishedUrl ? 'Published' : 'Draft'
+  const openPage = () => {
+    if (canEdit) {
+      navigate('/pages/' + page.id + '/editor')
+      return
+    }
+    if (page.publishedUrl) {
+      window.open(page.publishedUrl, '_blank', 'noopener')
+    }
+  }
+  const canOpen = canEdit || Boolean(page.publishedUrl)
 
   return (
     <article className="page-card">
@@ -36,8 +52,9 @@ export const PageCard = ({ page, onDuplicate, onDelete }: PageCardProps) => {
         <button
           type="button"
           className="page-card__preview"
-          onClick={() => navigate('/pages/' + page.id + '/editor')}
-          aria-label={'Edit ' + page.title}
+          disabled={!canOpen}
+          onClick={openPage}
+          aria-label={(canEdit ? 'Edit ' : 'Preview ') + page.title}
         >
           {page.previewHtml ? (
             <iframe
@@ -53,40 +70,41 @@ export const PageCard = ({ page, onDuplicate, onDelete }: PageCardProps) => {
             </div>
           )}
         </button>
-        <div className="page-card__tools" aria-label="Page actions">
-          <TextButton
-            type="button"
-            onClick={() => navigate('/pages/' + page.id + '/editor')}
-          >
-            Edit
-          </TextButton>
-          <button
-            type="button"
-            className="page-card__icon-action"
-            aria-label={'Duplicate ' + page.title}
-            onClick={() => onDuplicate(page)}
-          >
-            <IconDuplicate width={14} height={14} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="page-card__icon-action page-card__icon-action--danger"
-            aria-label={'Delete ' + page.title}
-            onClick={() => onDelete(page)}
-          >
-            <IconTrash width={14} height={14} aria-hidden="true" />
-          </button>
-        </div>
+        {canEdit ? (
+          <div className="page-card__tools" aria-label="Page actions">
+            <TextButton type="button" onClick={openPage}>
+              Edit
+            </TextButton>
+            <button
+              type="button"
+              className="page-card__icon-action"
+              aria-label={'Duplicate ' + page.title}
+              onClick={() => onDuplicate(page)}
+            >
+              <IconDuplicate width={14} height={14} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="page-card__icon-action page-card__icon-action--danger"
+              aria-label={'Delete ' + page.title}
+              onClick={() => onDelete(page)}
+            >
+              <IconTrash width={14} height={14} aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
       </div>
       <div className="page-card__body">
         <div>
-          <button
-            type="button"
-            className="page-card__title"
-            onClick={() => navigate('/pages/' + page.id + '/editor')}
-          >
-            {page.title}
-          </button>
+          {canOpen ? (
+            <button type="button" className="page-card__title" onClick={openPage}>
+              {page.title}
+            </button>
+          ) : (
+            <Text tag="span" size="m" weight="medium" color="shade13">
+              {page.title}
+            </Text>
+          )}
           <Text tag="p" size="s" color="content2">
             {statusLabel} last edited {formatUpdatedAt(page.updatedAt)}
           </Text>

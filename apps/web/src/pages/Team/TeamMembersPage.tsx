@@ -21,8 +21,9 @@ const roleOptions = [
 export const TeamMembersPage = () => {
   const { teams, user } = useSession()
   const { activeTeam } = useActiveTeam(teams)
+  const canManage = activeTeam?.role === 'owner'
   const membersQuery = useTeamMembers(activeTeam?.id)
-  const invitesQuery = useTeamInvites(activeTeam?.id)
+  const invitesQuery = useTeamInvites(canManage ? activeTeam?.id : null)
   const mutations = useTeamMutations()
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<Exclude<TeamRole, 'owner'>>('editor')
@@ -36,7 +37,7 @@ export const TeamMembersPage = () => {
     return <EmptyState title="No team selected" body="Select a team first." />
   }
 
-  if (membersQuery.error || invitesQuery.error) {
+  if (membersQuery.error || (canManage && invitesQuery.error)) {
     return (
       <ErrorState
         title="Could not load team members"
@@ -66,8 +67,6 @@ export const TeamMembersPage = () => {
     }
   }
 
-  const canManage = activeTeam.role === 'owner'
-
   return (
     <main className="team-root">
       <section className="team-hero">
@@ -79,46 +78,41 @@ export const TeamMembersPage = () => {
         </Text>
       </section>
 
-      <section className="team-panel" aria-label="Add collaborator">
-        <Text tag="h2" size="l" weight="medium" color="shade13">
-          Add collaborator
-        </Text>
-        <div className="team-invite-row">
-          <input
-            className="fd-input"
-            type="email"
-            placeholder="name@example.com"
-            value={email}
-            disabled={!canManage}
-            onChange={(event) => setEmail(event.currentTarget.value)}
-          />
-          <Select
-            aria-label="Role"
-            options={roleOptions}
-            value={role}
-            isDisabled={!canManage}
-            onChange={(option) =>
-              setRole(option.value as Exclude<TeamRole, 'owner'>)
-            }
-          />
-          <Button
-            variant="accent"
-            size="m"
-            isDisabled={!canManage || isSubmitting}
-            hasSpinner={isSubmitting}
-            onClick={() => {
-              void invite()
-            }}
-          >
-            Invite
-          </Button>
-        </div>
-        {!canManage ? (
-          <Text tag="p" size="s" color="content2">
-            Only workspace owners can manage collaborators.
+      {canManage ? (
+        <section className="team-panel" aria-label="Add collaborator">
+          <Text tag="h2" size="l" weight="medium" color="shade13">
+            Add collaborator
           </Text>
-        ) : null}
-      </section>
+          <div className="team-invite-row">
+            <input
+              className="fd-input"
+              type="email"
+              placeholder="name@example.com"
+              value={email}
+              onChange={(event) => setEmail(event.currentTarget.value)}
+            />
+            <Select
+              aria-label="Role"
+              options={roleOptions}
+              value={role}
+              onChange={(option) =>
+                setRole(option.value as Exclude<TeamRole, 'owner'>)
+              }
+            />
+            <Button
+              variant="accent"
+              size="m"
+              isDisabled={isSubmitting}
+              hasSpinner={isSubmitting}
+              onClick={() => {
+                void invite()
+              }}
+            >
+              Invite
+            </Button>
+          </div>
+        </section>
+      ) : null}
 
       <section className="team-panel" aria-label="Current members">
         <Text tag="h2" size="l" weight="medium" color="shade13">
@@ -160,31 +154,31 @@ export const TeamMembersPage = () => {
         )}
       </section>
 
-      <section className="team-panel" aria-label="Pending invites">
-        <Text tag="h2" size="l" weight="medium" color="shade13">
-          Pending invites
-        </Text>
-        {(invitesQuery.data ?? []).length === 0 ? (
-          <Text tag="p" size="m" color="content2">
-            No pending invites.
+      {canManage ? (
+        <section className="team-panel" aria-label="Pending invites">
+          <Text tag="h2" size="l" weight="medium" color="shade13">
+            Pending invites
           </Text>
-        ) : (
-          <div className="team-table">
-            {(invitesQuery.data ?? []).map((inviteItem) => (
-              <div key={inviteItem.id} className="team-row">
-                <div>
-                  <Text tag="p" size="m" weight="medium" color="shade13">
-                    {inviteItem.email}
-                  </Text>
-                  <Text tag="p" size="s" color="content2">
-                    {inviteItem.role} · expires{' '}
-                    {new Intl.DateTimeFormat(undefined, {
-                      month: 'short',
-                      day: 'numeric',
-                    }).format(new Date(inviteItem.expiresAt))}
-                  </Text>
-                </div>
-                {canManage ? (
+          {(invitesQuery.data ?? []).length === 0 ? (
+            <Text tag="p" size="m" color="content2">
+              No pending invites.
+            </Text>
+          ) : (
+            <div className="team-table">
+              {(invitesQuery.data ?? []).map((inviteItem) => (
+                <div key={inviteItem.id} className="team-row">
+                  <div>
+                    <Text tag="p" size="m" weight="medium" color="shade13">
+                      {inviteItem.email}
+                    </Text>
+                    <Text tag="p" size="s" color="content2">
+                      {inviteItem.role} · expires{' '}
+                      {new Intl.DateTimeFormat(undefined, {
+                        month: 'short',
+                        day: 'numeric',
+                      }).format(new Date(inviteItem.expiresAt))}
+                    </Text>
+                  </div>
                   <div className="team-row__actions">
                     <Button
                       size="m"
@@ -205,12 +199,12 @@ export const TeamMembersPage = () => {
                       Cancel
                     </Button>
                   </div>
-                ) : null}
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      ) : null}
 
       <Toast
         isOpen={feedback.length > 0}

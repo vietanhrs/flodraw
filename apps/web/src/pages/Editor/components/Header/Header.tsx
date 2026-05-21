@@ -34,6 +34,7 @@ interface Props {
   onPublish: () => void
   onUnpublish: () => void
   isCompact?: boolean
+  canEdit?: boolean
 }
 
 const collaborationLabel = (
@@ -67,11 +68,14 @@ export const Header = ({
   onPublish,
   onUnpublish,
   isCompact = false,
+  canEdit = true,
 }: Props) => {
   const { canUndo, canRedo } = useEditorHistoryState()
   const viewport = useEditorViewport()
   const { undo, redo, setViewport } = useEditorActions()
-  const statusLabel = collaborationLabel(collaborationStatus, collaborationError)
+  const statusLabel = canEdit
+    ? collaborationLabel(collaborationStatus, collaborationError)
+    : 'Preview'
 
   return (
     <Flex
@@ -125,7 +129,7 @@ export const Header = ({
       </Flex>
 
       <Flex wrap="nowrap" alignItems="center" gap="s">
-        {!isCompact && collaborators.length > 0 && (
+        {canEdit && !isCompact && collaborators.length > 0 && (
           <div className="edt-collaborators" aria-label="Active collaborators">
             {collaborators.slice(0, 3).map((presence) => (
               <span
@@ -139,7 +143,7 @@ export const Header = ({
           </div>
         )}
 
-        {!isCompact && (
+        {canEdit && !isCompact && (
           <Arrange gap="s" role="toolbar" aria-label="History">
             <TextButton
               type="button"
@@ -197,7 +201,7 @@ export const Header = ({
           />
         ) : null}
 
-        {isPublished ? (
+        {canEdit && isPublished ? (
           <TextButton
             type="button"
             isDisabled={isPublishing}
@@ -206,16 +210,18 @@ export const Header = ({
             Unpublish
           </TextButton>
         ) : null}
-        <Button
-          variant="accent"
-          size="m"
-          icon={<IconUpload width={14} height={14} />}
-          isDisabled={isPublishing}
-          hasSpinner={isPublishing}
-          onClick={onPublish}
-        >
-          {isPublishing ? 'Publishing' : isPublished ? 'Republish' : 'Publish'}
-        </Button>
+        {canEdit ? (
+          <Button
+            variant="accent"
+            size="m"
+            icon={<IconUpload width={14} height={14} />}
+            isDisabled={isPublishing}
+            hasSpinner={isPublishing}
+            onClick={onPublish}
+          >
+            {isPublishing ? 'Publishing' : isPublished ? 'Republish' : 'Publish'}
+          </Button>
+        ) : null}
       </Flex>
     </Flex>
   )

@@ -5,6 +5,7 @@ import {
   collaborationUrlForPage,
   decodeBase64,
   encodeBase64,
+  type ClientCollaborationMessage,
   type CollaborationPresence,
   type ServerCollaborationMessage,
 } from '@src/services/realtime'
@@ -17,6 +18,8 @@ interface UsePageCollaborationParams {
   page: PageData
   user: User
   onRemotePage: (page: PageData) => void
+  pageDataSnapshot?: (page: PageData) => Record<string, unknown>
+  previewHtmlSnapshot?: (page: PageData) => string
 }
 
 type CollaborationStatus = 'connecting' | 'connected' | 'offline' | 'error'
@@ -45,6 +48,8 @@ export const usePageCollaboration = ({
   page,
   user,
   onRemotePage,
+  pageDataSnapshot,
+  previewHtmlSnapshot,
 }: UsePageCollaborationParams) => {
   const [status, setStatus] = useState<CollaborationStatus>('connecting')
   const [error, setError] = useState<string | null>(null)
@@ -99,9 +104,14 @@ export const usePageCollaboration = ({
     const sendDocUpdate = (update: Uint8Array, origin: unknown) => {
       if (origin !== localOrigin || !joinedRef.current) return
       if (socket.readyState !== WebSocket.OPEN) return
-      socket.send(
-        JSON.stringify({ type: 'doc-update', update: encodeBase64(update) }),
-      )
+      const currentPage = latestPageRef.current
+      const payload: ClientCollaborationMessage = {
+        type: 'doc-update',
+        update: encodeBase64(update),
+        pageData: pageDataSnapshot?.(currentPage),
+        previewHtml: previewHtmlSnapshot?.(currentPage),
+      }
+      socket.send(JSON.stringify(payload))
     }
 
     const bootstrapIfNeeded = () => {
@@ -192,7 +202,15 @@ export const usePageCollaboration = ({
       socket.close(1000, 'leaving page')
       doc.destroy()
     }
-  }, [color, displayName, enabled, onRemotePage, pageId])
+  }, [
+    color,
+    displayName,
+    enabled,
+    onRemotePage,
+    pageDataSnapshot,
+    pageId,
+    previewHtmlSnapshot,
+  ])
 
   useEffect(() => {
     if (!enabled || applyingRemoteRef.current || !joinedRef.current) return
