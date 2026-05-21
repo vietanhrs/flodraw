@@ -92,7 +92,11 @@ describe('pageService', () => {
     await pageService.createPage({ teamId: 'team-1', templateId: 'tpl-1' })
     await pageService.updatePage('page-1', { title: 'Updated title' })
     await pageService.duplicatePage('page-1', { title: 'Launch copy' })
-    await pageService.publishPage('page-1', 'launch')
+    await pageService.publishPage('page-1', {
+      slug: 'launch',
+      pageData: { backgroundColor: '#fff', paddingX: 0, paddingY: 0, rows: [] },
+      previewHtml: '<!doctype html><html></html>',
+    })
     await pageService.unpublishPage('page-1')
     await pageService.addToFolder('page-1', 'folder-1')
     await pageService.removeFromFolder('page-1', 'folder-1')
@@ -118,7 +122,16 @@ describe('pageService', () => {
         {
           method: 'post',
           url: '/pages/page-1/publish',
-          body: { slug: 'launch' },
+          body: {
+            slug: 'launch',
+            pageData: {
+              backgroundColor: '#fff',
+              paddingX: 0,
+              paddingY: 0,
+              rows: [],
+            },
+            previewHtml: '<!doctype html><html></html>',
+          },
         },
         { method: 'delete', url: '/pages/page-1/publish', body: undefined },
         {

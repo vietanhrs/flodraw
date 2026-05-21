@@ -138,7 +138,10 @@ const EditorShell = ({ pageRecord }: EditorShellProps) => {
         await updatePage(pageRecord.id, { title: page.title })
         lastSyncedTitleRef.current = page.title
       }
-      const next = await publishPage(pageRecord.id)
+      const next = await publishPage(pageRecord.id, {
+        pageData: editorPageToBackendPageData(page),
+        previewHtml: buildHtml(page),
+      })
       setFeedback(
         next.publishedUrl
           ? `Published to ${next.publishedUrl}`

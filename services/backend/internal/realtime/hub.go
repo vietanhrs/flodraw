@@ -24,7 +24,7 @@ type collaborationRepository interface {
 }
 
 type pageProjectionRepository interface {
-	ProjectPageSnapshot(context.Context, repository.Querier, uuid.UUID, uuid.UUID, json.RawMessage, *string) error
+	ProjectPageSnapshot(context.Context, repository.Querier, uuid.UUID, uuid.UUID, json.RawMessage, *string) (repository.Page, error)
 }
 
 // Hub owns per-page realtime rooms. It is safe for concurrent use.
@@ -315,7 +315,8 @@ func (h *Hub) handleDocUpdate(ctx context.Context, room *Room, conn *Conn, pageI
 			if err != nil {
 				return err
 			}
-			return h.pages.ProjectPageSnapshot(ctx, tx, pageID, conn.user.ID, msg.PageData, msg.PreviewHTML)
+			_, err = h.pages.ProjectPageSnapshot(ctx, tx, pageID, conn.user.ID, msg.PageData, msg.PreviewHTML)
+			return err
 		})
 	} else {
 		saved, err = h.repo.AppendUpdate(ctx, h.pool, pageID, conn.user.ID, CRDTProvider, data)

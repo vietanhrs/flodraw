@@ -70,6 +70,12 @@ export interface UpdatePagePayload {
   pageDataVersion?: number
 }
 
+export interface PublishPagePayload {
+  slug?: string
+  pageData?: Record<string, unknown>
+  previewHtml?: string
+}
+
 export interface TeamMember {
   user: User
   role: TeamRole

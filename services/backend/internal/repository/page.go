@@ -258,7 +258,7 @@ RETURNING ` + pageColumns
 // the realtime collaboration path. Direct PATCH writes are blocked once CRDT
 // data exists, so collaboration must be able to keep the public snapshot in
 // sync without going through UpdatePage.
-func (r *PageRepo) ProjectPageSnapshot(ctx context.Context, q Querier, id uuid.UUID, updatedBy uuid.UUID, pageData json.RawMessage, previewHTML *string) error {
+func (r *PageRepo) ProjectPageSnapshot(ctx context.Context, q Querier, id uuid.UUID, updatedBy uuid.UUID, pageData json.RawMessage, previewHTML *string) (Page, error) {
 	const sql = `
 UPDATE pages
 SET page_data = $2,
@@ -267,14 +267,15 @@ SET page_data = $2,
     updated_by = $4,
     updated_at = now()
 WHERE id = $1 AND deleted_at IS NULL`
-	tag, err := q.Exec(ctx, sql, id, pageData, previewHTML, updatedBy)
+	row := q.QueryRow(ctx, sql+` RETURNING `+pageColumns, id, pageData, previewHTML, updatedBy)
+	p, err := scanPage(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Page{}, ErrNotFound
+	}
 	if err != nil {
-		return fmt.Errorf("project page snapshot: %w", err)
+		return Page{}, fmt.Errorf("project page snapshot: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return p, nil
 }
 
 // SoftDeletePage sets deleted_at on the page; no row removal.

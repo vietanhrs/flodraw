@@ -31,11 +31,13 @@ func TestE2E_PublicPage_PublishedReturnsContent(t *testing.T) {
 	// Create a page with rich content + custom version, then publish.
 	resp, body := h.do(t, u.client, http.MethodPost, "/v1/pages", map[string]any{
 		"teamId": u.teamID, "title": "Public Demo",
-		"pageData": json.RawMessage(`{"backgroundColor":"#0ff","paddingX":12,"paddingY":12,"rows":[{"id":"r1"}]}`),
+		"pageData":        json.RawMessage(`{"backgroundColor":"#0ff","paddingX":12,"paddingY":12,"rows":[{"id":"r1"}]}`),
 		"pageDataVersion": 3,
 	}, u.withCSRF())
 	must.Equal(http.StatusCreated, resp.StatusCode, body)
-	var created struct{ ID string `json:"id"` }
+	var created struct {
+		ID string `json:"id"`
+	}
 	must.NoError(json.Unmarshal(body, &created))
 
 	resp, body = h.do(t, u.client, http.MethodPost, "/v1/pages/"+created.ID+"/publish",
@@ -60,6 +62,51 @@ func TestE2E_PublicPage_PublishedReturnsContent(t *testing.T) {
 	is.Contains(string(got.PageData), `"backgroundColor":"#0ff"`)
 }
 
+func TestE2E_PublishPage_UsesRequestSnapshotImmediately(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+	must := require.New(t)
+
+	u := signupSession(t, h, "publish-snapshot@example.com")
+	resp, body := h.do(t, u.client, http.MethodPost, "/v1/pages",
+		map[string]any{"teamId": u.teamID, "title": "Immediate Publish"}, u.withCSRF())
+	must.Equal(http.StatusCreated, resp.StatusCode, body)
+	var created struct {
+		ID string `json:"id"`
+	}
+	must.NoError(json.Unmarshal(body, &created))
+
+	snapshot := json.RawMessage(`{"backgroundColor":"#221144","paddingX":18,"paddingY":20,"rows":[{"id":"latest-publish-row"}]}`)
+	preview := "<!doctype html><html><body>latest publish preview</body></html>"
+	resp, body = h.do(t, u.client, http.MethodPost, "/v1/pages/"+created.ID+"/publish", map[string]any{
+		"slug":        "immediate-publish",
+		"pageData":    snapshot,
+		"previewHtml": preview,
+	}, u.withCSRF())
+	must.Equal(http.StatusOK, resp.StatusCode, body)
+
+	resp, body = h.do(t, h.client(t), http.MethodGet, "/v1/public/pages/immediate-publish", nil, nil)
+	must.Equal(http.StatusOK, resp.StatusCode, body)
+	var got struct {
+		PageData        json.RawMessage `json:"pageData"`
+		PageDataVersion int             `json:"pageDataVersion"`
+		PreviewHTML     *string         `json:"previewHtml"`
+	}
+	must.NoError(json.Unmarshal(body, &got))
+	is.Contains(string(got.PageData), "latest-publish-row")
+	is.Greater(got.PageDataVersion, 1)
+	if is.NotNil(got.PreviewHTML) {
+		is.Contains(*got.PreviewHTML, "latest publish preview")
+	}
+
+	var versionData string
+	row := h.pool.QueryRow(context.Background(),
+		`SELECT page_data::text FROM page_versions WHERE page_id = $1 ORDER BY version_number DESC LIMIT 1`,
+		created.ID)
+	must.NoError(row.Scan(&versionData))
+	is.Contains(versionData, "latest-publish-row")
+}
+
 func TestE2E_PublicPage_DeletedHiddenEvenIfStillFlaggedPublished(t *testing.T) {
 	h := newHarness(t)
 	is := assert.New(t)
@@ -69,7 +116,9 @@ func TestE2E_PublicPage_DeletedHiddenEvenIfStillFlaggedPublished(t *testing.T) {
 	resp, body := h.do(t, u.client, http.MethodPost, "/v1/pages",
 		map[string]any{"teamId": u.teamID, "title": "Doomed"}, u.withCSRF())
 	must.Equal(http.StatusCreated, resp.StatusCode)
-	var created struct{ ID string `json:"id"` }
+	var created struct {
+		ID string `json:"id"`
+	}
 	must.NoError(json.Unmarshal(body, &created))
 
 	resp, _ = h.do(t, u.client, http.MethodPost, "/v1/pages/"+created.ID+"/publish",

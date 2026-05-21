@@ -2,6 +2,7 @@ import type {
   CreatePagePayload,
   Page,
   PageSummary,
+  PublishPagePayload,
   UpdatePagePayload,
 } from '@src/types/api'
 
@@ -63,11 +64,11 @@ export const pageService = {
     })
   },
 
-  async publishPage(pageId: string, slug?: string) {
+  async publishPage(pageId: string, payload?: PublishPagePayload) {
     return runMutation(async () => {
       const { data } = await apiClient.post<Page>(
         `/pages/${pageId}/publish`,
-        slug ? { slug } : {},
+        payload ?? {},
       )
       return data
     })

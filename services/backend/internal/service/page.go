@@ -447,17 +447,29 @@ func (s *PageService) DuplicatePage(ctx context.Context, pageID uuid.UUID, in Du
 	return s.hydrate(ctx, dup)
 }
 
+// PublishPageInput holds the publish command. PageData is optional and is used
+// by the realtime editor to atomically project the latest local snapshot before
+// the publish version is recorded.
+type PublishPageInput struct {
+	Slug        *string
+	PageData    json.RawMessage
+	PreviewHTML *string
+}
+
 // PublishPage marks the page published with the given slug (generated from
 // the title if omitted). Snapshots to page_versions and records a publish
 // event in page_publish_events. Returns 409-shaped ErrPublishSlugInUse when
 // the slug is held by another active publication.
-func (s *PageService) PublishPage(ctx context.Context, pageID uuid.UUID, requestedSlug *string, actorID uuid.UUID) (*PageWithMeta, error) {
+func (s *PageService) PublishPage(ctx context.Context, pageID uuid.UUID, in PublishPageInput, actorID uuid.UUID) (*PageWithMeta, error) {
 	page, err := s.loadAndAuthz(ctx, pageID, actorID, true)
 	if err != nil {
 		return nil, err
 	}
+	if len(in.PageData) > 0 && !isJSONObject(in.PageData) {
+		return nil, ErrInvalidInput
+	}
 
-	slug, err := s.resolvePublishSlug(page, requestedSlug)
+	slug, err := s.resolvePublishSlug(page, in.Slug)
 	if err != nil {
 		return nil, err
 	}
@@ -477,6 +489,15 @@ func (s *PageService) PublishPage(ctx context.Context, pageID uuid.UUID, request
 				return ErrPageNotFound
 			}
 			return err
+		}
+		if len(in.PageData) > 0 {
+			locked, err = s.pages.ProjectPageSnapshot(ctx, tx, locked.ID, actorID, in.PageData, in.PreviewHTML)
+			if err != nil {
+				if errors.Is(err, repository.ErrNotFound) {
+					return ErrPageNotFound
+				}
+				return err
+			}
 		}
 		if _, err := s.pageVersions.Snapshot(ctx, tx, repository.SnapshotInput{
 			PageID: locked.ID, PageData: locked.PageData, PageDataVersion: locked.PageDataVersion, CreatedBy: actorID,

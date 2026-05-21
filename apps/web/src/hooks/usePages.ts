@@ -2,7 +2,12 @@ import useSWR, { useSWRConfig } from 'swr'
 
 import { folderService } from '@src/services/folders'
 import { pageService, type ListPagesParams } from '@src/services/pages'
-import type { CreatePagePayload, Page, UpdatePagePayload } from '@src/types/api'
+import type {
+  CreatePagePayload,
+  Page,
+  PublishPagePayload,
+  UpdatePagePayload,
+} from '@src/types/api'
 
 export const pageKeys = {
   pages: (params: ListPagesParams | null) =>
@@ -71,8 +76,8 @@ export const usePageMutations = () => {
       return page
     },
 
-    async publishPage(pageId: string, slug?: string) {
-      const page = await pageService.publishPage(pageId, slug)
+    async publishPage(pageId: string, payload?: PublishPagePayload) {
+      const page = await pageService.publishPage(pageId, payload)
       await updateCachedPage(page)
       return page
     },

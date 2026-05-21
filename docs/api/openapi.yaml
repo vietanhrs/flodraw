@@ -466,10 +466,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                slug:
-                  type: string
+              $ref: '#/components/schemas/PublishPageRequest'
       responses:
         '200':
           description: Published page
@@ -1522,6 +1519,17 @@ components:
           $ref: '#/components/schemas/PageData'
         pageDataVersion:
           type: integer
+    PublishPageRequest:
+      type: object
+      additionalProperties: false
+      description: Optional slug plus the latest editor projection. Realtime editors should include pageData and previewHtml so publish records the current local content in the same transaction instead of racing websocket projection.
+      properties:
+        slug:
+          type: string
+        pageData:
+          $ref: '#/components/schemas/PageData'
+        previewHtml:
+          type: string
     CreateFolderRequest:
       type: object
       required: [teamId, name]

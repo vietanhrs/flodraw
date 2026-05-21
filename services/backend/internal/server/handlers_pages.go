@@ -167,7 +167,9 @@ func (s *Server) handleDuplicatePage(w http.ResponseWriter, r *http.Request) {
 }
 
 type publishPageRequest struct {
-	Slug *string `json:"slug,omitempty"`
+	Slug        *string         `json:"slug,omitempty"`
+	PageData    json.RawMessage `json:"pageData,omitempty"`
+	PreviewHTML *string         `json:"previewHtml,omitempty"`
 }
 
 func (s *Server) handlePublishPage(w http.ResponseWriter, r *http.Request) {
@@ -183,7 +185,11 @@ func (s *Server) handlePublishPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	actor, _ := userFromContext(r.Context())
-	page, err := s.pageService.PublishPage(r.Context(), id, req.Slug, actor.ID)
+	page, err := s.pageService.PublishPage(r.Context(), id, service.PublishPageInput{
+		Slug:        req.Slug,
+		PageData:    req.PageData,
+		PreviewHTML: req.PreviewHTML,
+	}, actor.ID)
 	if err != nil {
 		writeServiceError(w, s.logger, err)
 		return
