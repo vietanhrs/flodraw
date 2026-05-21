@@ -1,4 +1,3 @@
-import { Button, IconPlus } from '@flodesk/grain'
 import { FlodeskLogo, UserMenu } from '@flodraw/ui'
 import { useLogout, useSession } from '@flodraw/contracts'
 import type { ReactNode } from 'react'
@@ -26,6 +25,18 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
           <nav className="app-nav" aria-label="Primary navigation">
             <NavLink to="/pages">Pages</NavLink>
             <NavLink to="/templates">Templates</NavLink>
+            <a href="/pages" aria-disabled="true">
+              Workflows
+            </a>
+            <a href="/pages" aria-disabled="true">
+              Checkouts
+            </a>
+            <a href="/pages" aria-disabled="true">
+              Audience
+            </a>
+            <a href="/pages" aria-disabled="true">
+              Analytics
+            </a>
           </nav>
         </div>
         <div className="app-header__right">
@@ -43,14 +54,6 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
               ))}
             </select>
           ) : null}
-          <Button
-            variant="accent"
-            size="m"
-            icon={<IconPlus width={14} height={14} />}
-            onClick={() => navigate('/templates')}
-          >
-            New page
-          </Button>
           <UserMenu
             user={user}
             onLogout={() => {

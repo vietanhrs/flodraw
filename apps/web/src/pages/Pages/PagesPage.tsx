@@ -1,6 +1,15 @@
 import { useMemo, useState } from 'react'
 
-import { Arrange, Button, IconPlus, Text, Toast } from '@flodesk/grain'
+import {
+  Button,
+  IconChevronDown,
+  IconColumnsAndRow,
+  IconPlus,
+  IconRows,
+  IconSearch,
+  Text,
+  Toast,
+} from '@flodesk/grain'
 import { EmptyState, ErrorState, LoadingState } from '@flodraw/ui'
 import { useSession } from '@flodraw/contracts'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -10,7 +19,6 @@ import { useActiveTeam } from '@src/hooks/useWorkspace'
 import { toApiError } from '@src/services/api'
 import type { PageSummary } from '@src/types/api'
 
-import { FolderNav } from './components/FolderNav'
 import { PageCard } from './components/PageCard'
 
 export const PagesPage = () => {
@@ -18,10 +26,13 @@ export const PagesPage = () => {
   const [searchParams, setSearchParams] = useSearchParams()
   const { teams } = useSession()
   const { activeTeam } = useActiveTeam(teams)
+  const view = searchParams.get('view') === 'folders' ? 'folders' : 'pages'
   const folderId = searchParams.get('folder')
   const published = searchParams.get('published') === 'true' ? true : undefined
   const query = searchParams.get('q') ?? ''
   const [draftQuery, setDraftQuery] = useState(query)
+  const [searchOpen, setSearchOpen] = useState(Boolean(query))
+  const [sortDescending, setSortDescending] = useState(true)
   const [feedback, setFeedback] = useState('')
   const [feedbackVariant, setFeedbackVariant] = useState<'success' | 'danger'>(
     'success',
@@ -42,6 +53,18 @@ export const PagesPage = () => {
   )
   const pagesQuery = usePages(pageParams)
   const foldersQuery = useFolders(activeTeam?.id)
+  const currentFolderName = folderId
+    ? foldersQuery.data?.find((folder) => folder.id === folderId)?.name
+    : null
+  const sortedPages = useMemo(() => {
+    const pages = [...(pagesQuery.data ?? [])]
+    pages.sort((a, b) => {
+      const delta =
+        new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+      return sortDescending ? delta : -delta
+    })
+    return pages
+  }, [pagesQuery.data, sortDescending])
 
   const makeFolder = async () => {
     if (!activeTeam) return
@@ -89,6 +112,20 @@ export const PagesPage = () => {
     setSearchParams(next)
   }
 
+  const setView = (nextView: 'pages' | 'folders') => {
+    const next = new URLSearchParams(searchParams)
+    if (nextView === 'folders') next.set('view', 'folders')
+    else next.delete('view')
+    setSearchParams(next)
+  }
+
+  const togglePublishedFilter = () => {
+    const next = new URLSearchParams(searchParams)
+    if (published) next.delete('published')
+    else next.set('published', 'true')
+    setSearchParams(next)
+  }
+
   if (!activeTeam) {
     return (
       <EmptyState
@@ -109,60 +146,132 @@ export const PagesPage = () => {
 
   return (
     <main className="pages-root">
-      <FolderNav
-        folders={foldersQuery.data ?? []}
-        activeFolderId={folderId}
-        onCreateFolder={() => {
-          void makeFolder()
-        }}
-      />
-
       <section className="pages-main" aria-label="Pages list">
         <div className="pages-toolbar">
-          <div>
-            <Text tag="h1" size="xxl" weight="medium" color="shade13">
-              {folderId
-                ? foldersQuery.data?.find((folder) => folder.id === folderId)
-                    ?.name ?? 'Folder'
-                : published
-                  ? 'Published pages'
-                  : 'All pages'}
-            </Text>
-            <Text tag="p" size="m" color="content2">
-              Build, organize, collaborate, and publish your pages.
-            </Text>
+          <div className="pages-tabs" role="tablist" aria-label="Pages views">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'pages'}
+              className={view === 'pages' ? 'active' : undefined}
+              onClick={() => setView('pages')}
+            >
+              {currentFolderName ?? 'My pages'}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === 'folders'}
+              className={view === 'folders' ? 'active' : undefined}
+              onClick={() => setView('folders')}
+            >
+              Folders
+            </button>
           </div>
-          <Button
-            variant="accent"
-            size="m"
-            icon={<IconPlus width={14} height={14} />}
-            onClick={() => {
-              void navigate('/templates')
-            }}
-          >
-            New page
-          </Button>
+
+          <div className="pages-controls">
+            <button
+              type="button"
+              className="pages-control-button"
+              onClick={() => setSearchOpen((next) => !next)}
+            >
+              <IconSearch width={14} height={14} aria-hidden="true" />
+              Search
+            </button>
+            <button
+              type="button"
+              className="pages-control-button"
+              onClick={() => setSortDescending((next) => !next)}
+            >
+              Sort
+              <IconChevronDown width={12} height={12} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="pages-control-button"
+              onClick={togglePublishedFilter}
+            >
+              {published ? 'Published' : 'Status'}
+              <IconChevronDown width={12} height={12} aria-hidden="true" />
+            </button>
+            <div className="pages-view-toggle" aria-label="View mode">
+              <button type="button" className="active" aria-label="Grid view">
+                <IconColumnsAndRow width={16} height={16} aria-hidden="true" />
+              </button>
+              <button type="button" aria-label="List view">
+                <IconRows width={16} height={16} aria-hidden="true" />
+              </button>
+            </div>
+            <Button
+              className="pages-new-button"
+              variant="accent"
+              size="m"
+              icon={<IconPlus width={14} height={14} />}
+              onClick={() => {
+                void navigate('/templates')
+              }}
+            >
+              New page
+            </Button>
+          </div>
         </div>
 
-        <div className="pages-search" role="search">
-          <input
-            className="fd-input"
-            value={draftQuery}
-            placeholder="Search pages"
-            aria-label="Search pages"
-            onChange={(event) => setDraftQuery(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') applySearch()
-            }}
-          />
-          <Button variant="neutral" size="m" onClick={applySearch}>
-            Search
-          </Button>
-        </div>
+        {searchOpen ? (
+          <div className="pages-search" role="search">
+            <input
+              className="fd-input"
+              value={draftQuery}
+              placeholder="Search pages"
+              aria-label="Search pages"
+              onChange={(event) => setDraftQuery(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') applySearch()
+              }}
+            />
+            <Button variant="neutral" size="m" onClick={applySearch}>
+              Search
+            </Button>
+          </div>
+        ) : null}
 
-        {pagesQuery.isLoading ? (
+        {view === 'folders' ? (
+          <div className="folders-grid">
+            <button
+              type="button"
+              className="folder-card folder-card--create"
+              onClick={() => {
+                void makeFolder()
+              }}
+            >
+              <IconPlus width={18} height={18} aria-hidden="true" />
+              New folder
+            </button>
+            {(foldersQuery.data ?? []).map((folder) => (
+              <button
+                key={folder.id}
+                type="button"
+                className={
+                  folder.id === folderId ? 'folder-card active' : 'folder-card'
+                }
+                onClick={() => {
+                  const next = new URLSearchParams(searchParams)
+                  next.delete('view')
+                  next.set('folder', folder.id)
+                  setSearchParams(next)
+                }}
+              >
+                <Text tag="span" size="m" weight="medium" color="shade13">
+                  {folder.name}
+                </Text>
+                <Text tag="span" size="s" color="content2">
+                  Updated {new Date(folder.updatedAt).toLocaleDateString()}
+                </Text>
+              </button>
+            ))}
+          </div>
+        ) : pagesQuery.isLoading ? (
           <LoadingState title="Loading pages" />
-        ) : !pagesQuery.data?.length ? (
+        ) : !sortedPages.length ? (
           <EmptyState
             title="No pages yet"
             body="Start from a blank page or pick a template."
@@ -172,16 +281,9 @@ export const PagesPage = () => {
             }}
           />
         ) : (
-          <Arrange
-            tag="div"
-            columns={{
-              default: 'repeat(3, minmax(0, 1fr))',
-              tablet: 'repeat(2, minmax(0, 1fr))',
-              mobile: '1fr',
-            }}
-            gap="l"
-          >
-            {pagesQuery.data.map((page) => (
+          <>
+            <div className="pages-grid">
+              {sortedPages.map((page) => (
               <PageCard
                 key={page.id}
                 page={page}
@@ -192,8 +294,18 @@ export const PagesPage = () => {
                   void remove(nextPage)
                 }}
               />
-            ))}
-          </Arrange>
+              ))}
+            </div>
+            <div className="pages-pagination" aria-label="Pagination">
+              <button type="button" className="pages-control-button">
+                Show 9
+                <IconChevronDown width={12} height={12} aria-hidden="true" />
+              </button>
+              <span>
+                1 - {sortedPages.length} of {sortedPages.length} total
+              </span>
+            </div>
+          </>
         )}
       </section>
 
