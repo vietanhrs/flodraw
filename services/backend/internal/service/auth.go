@@ -110,6 +110,34 @@ func (s *AuthService) verifyPassword(ctx context.Context, password, encoded stri
 	return auth.VerifyPassword(password, encoded)
 }
 
+// dummyVerifyForTiming runs argon2 against auth.DummyHash to keep the
+// "unknown email" / "OAuth-only account" / "malformed email" branches
+// indistinguishable, by latency, from the real verify path.
+//
+// Two important rules for callers:
+//
+//  1. Surface ctx.Canceled / ctx.DeadlineExceeded — they mean the
+//     request blocked past its deadline while queued on the hash
+//     semaphore. The real-password branch in Login propagates the
+//     same error, so the dummy branches MUST do the same; otherwise
+//     a timeout flood looks like ErrInvalidCredentials on unknown
+//     emails but like a ctx error on real ones, which (a) breaks the
+//     timing-equalisation contract the dummy hash exists for and
+//     (b) lies to the caller about what actually happened.
+//
+//  2. Swallow any other VerifyPassword error (only possible if
+//     auth.DummyHash were ever malformed — it is a const today).
+//     The dummy result is never compared, so a non-ctx failure must
+//     not leak as a 500 from a path whose whole purpose is to look
+//     boring.
+func (s *AuthService) dummyVerifyForTiming(ctx context.Context, password string) error {
+	_, err := s.verifyPassword(ctx, password, auth.DummyHash)
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return nil
+}
+
 // SetInviteLookup wires the invite validator after construction. It is
 // optional: when nil, signup ignores the inviteToken claim (the same
 // behavior as the original implementation). Step 9 wires the team service
@@ -270,24 +298,34 @@ func (s *AuthService) Login(ctx context.Context, in LoginInput) (*LoginResult, e
 	if err != nil {
 		// Still run argon2 against the dummy hash so timing matches the
 		// happy path. Goes through the semaphore so attackers cannot
-		// bypass the cap by spraying invalid emails.
-		_, _ = s.verifyPassword(ctx, in.Password, auth.DummyHash)
+		// bypass the cap by spraying invalid emails. Ctx errors from
+		// the semaphore are propagated so this branch behaves like the
+		// real-password branch under timeout pressure — see
+		// dummyVerifyForTiming docstring.
+		if cerr := s.dummyVerifyForTiming(ctx, in.Password); cerr != nil {
+			return nil, cerr
+		}
 		return nil, ErrInvalidCredentials
 	}
 
 	user, err := s.users.GetUserByEmail(ctx, s.pool, email)
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
-			_, _ = s.verifyPassword(ctx, in.Password, auth.DummyHash)
+			if cerr := s.dummyVerifyForTiming(ctx, in.Password); cerr != nil {
+				return nil, cerr
+			}
 			return nil, ErrInvalidCredentials
 		}
 		return nil, fmt.Errorf("lookup user: %w", err)
 	}
 
 	if user.PasswordHash == nil {
-		// Password-less account (OAuth-only). Don't reveal that — just fail
-		// with the generic error and burn cycles on the dummy hash.
-		_, _ = s.verifyPassword(ctx, in.Password, auth.DummyHash)
+		// Password-less account (OAuth-only). Don't reveal that — just
+		// fail with the generic error and burn cycles on the dummy
+		// hash. Same ctx-propagation rule as above.
+		if cerr := s.dummyVerifyForTiming(ctx, in.Password); cerr != nil {
+			return nil, cerr
+		}
 		return nil, ErrInvalidCredentials
 	}
 	ok, err := s.verifyPassword(ctx, in.Password, *user.PasswordHash)
