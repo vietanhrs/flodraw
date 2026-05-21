@@ -72,21 +72,38 @@ RETURNING id, page_id, user_id, provider, update_data, created_at`
 	return u, nil
 }
 
-// ListUpdatesAfter returns updates with id strictly greater than minID,
-// ordered by id ascending. Used during join replay so a fresh client can
-// catch up from the compacted state_version to head.
-func (r *PageCollaborationRepo) ListUpdatesAfter(ctx context.Context, q Querier, pageID uuid.UUID, minID int64) ([]CollaborationUpdate, error) {
+// ListUpdatesAfter returns up to `limit` updates with id strictly greater
+// than minID, ordered by id ascending. Used during join replay so a fresh
+// client can catch up from the compacted state_version to head. limit
+// MUST be positive; callers that want to drain everything should loop:
+//
+//	minID := stateVersion
+//	for {
+//	    batch, err := repo.ListUpdatesAfter(ctx, q, pageID, minID, batchSize)
+//	    if err != nil || len(batch) == 0 { break }
+//	    // … process …
+//	    if len(batch) < batchSize { break }
+//	    minID = batch[len(batch)-1].ID
+//	}
+//
+// Bounding the result set prevents an unbounded heap blow-up on a page
+// that has accumulated a very large update log before a compactor exists.
+func (r *PageCollaborationRepo) ListUpdatesAfter(ctx context.Context, q Querier, pageID uuid.UUID, minID int64, limit int) ([]CollaborationUpdate, error) {
+	if limit <= 0 {
+		return nil, fmt.Errorf("list page_collaboration_updates: limit must be positive, got %d", limit)
+	}
 	const sql = `
 SELECT id, page_id, user_id, provider, update_data, created_at
 FROM page_collaboration_updates
 WHERE page_id = $1 AND id > $2
-ORDER BY id ASC`
-	rows, err := q.Query(ctx, sql, pageID, minID)
+ORDER BY id ASC
+LIMIT $3`
+	rows, err := q.Query(ctx, sql, pageID, minID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list page_collaboration_updates: %w", err)
 	}
 	defer rows.Close()
-	out := make([]CollaborationUpdate, 0)
+	out := make([]CollaborationUpdate, 0, limit)
 	for rows.Next() {
 		var u CollaborationUpdate
 		if err := rows.Scan(&u.ID, &u.PageID, &u.UserID, &u.Provider, &u.UpdateData, &u.CreatedAt); err != nil {

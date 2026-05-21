@@ -34,6 +34,14 @@ type Metrics struct {
 	// metric reflects what the hub actually parses, including frames
 	// that the limiter subsequently drops.
 	RealtimeFramesTotal *prometheus.CounterVec
+
+	// RealtimeAbandonedWritesTotal counts doc-update persistence
+	// attempts that failed because the client's context was cancelled
+	// mid-INSERT. Yjs idempotency means the client retries on
+	// reconnect and the document still converges, but a steady ramp
+	// here means clients are disconnecting faster than the persist
+	// can complete and may indicate network / DB latency trouble.
+	RealtimeAbandonedWritesTotal prometheus.Counter
 }
 
 // NewMetrics builds the Prometheus collectors, registers them on a fresh
@@ -58,12 +66,17 @@ func NewMetrics() *Metrics {
 			Name: "flodraw_realtime_frames_total",
 			Help: "Inbound websocket frames parsed by the realtime hub, partitioned by client message type. Counted before the rate limiter, so rate-limited frames are still included.",
 		}, []string{"type"}),
+		RealtimeAbandonedWritesTotal: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "flodraw_realtime_abandoned_writes_total",
+			Help: "Doc-update persistence attempts that failed because the client context was cancelled mid-INSERT. Yjs idempotency means the client retries on reconnect; a steady increase here flags network or DB latency trouble.",
+		}),
 	}
 
 	reg.MustRegister(
 		m.HTTPRequestsTotal,
 		m.HTTPRequestDurationSeconds,
 		m.RealtimeFramesTotal,
+		m.RealtimeAbandonedWritesTotal,
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 	)
@@ -75,6 +88,13 @@ func NewMetrics() *Metrics {
 // realtime package importing observability.
 func (m *Metrics) ObserveFrame(msgType string) {
 	m.RealtimeFramesTotal.WithLabelValues(msgType).Inc()
+}
+
+// ObserveAbandonedWrite increments the abandoned-write counter. Called
+// from the realtime hub when a doc-update persist is cancelled by ctx
+// (the client disconnected mid-INSERT).
+func (m *Metrics) ObserveAbandonedWrite() {
+	m.RealtimeAbandonedWritesTotal.Inc()
 }
 
 // Handler returns an http.Handler that serves the Prometheus exposition

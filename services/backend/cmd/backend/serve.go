@@ -106,6 +106,16 @@ func runServe(parentCtx context.Context) error {
 	if err != nil {
 		return err
 	}
+
+	// Start the hub's defensive idle-room sweeper in parallel with the
+	// HTTP listener. Both terminate together when ctx is cancelled by
+	// the SIGINT/SIGTERM signal handler installed above.
+	hub, err := do.Invoke[*realtime.Hub](injector)
+	if err != nil {
+		return err
+	}
+	go hub.Run(ctx)
+
 	return srv.Run(ctx)
 }
 

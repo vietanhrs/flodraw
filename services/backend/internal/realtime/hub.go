@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -36,9 +37,15 @@ type AuthorizeFunc func(ctx context.Context, pageID, userID uuid.UUID) (role str
 // blocking or counting fakes without a real database.
 type collaborationRepository interface {
 	GetState(context.Context, repository.Querier, uuid.UUID) (repository.CollaborationState, error)
-	ListUpdatesAfter(context.Context, repository.Querier, uuid.UUID, int64) ([]repository.CollaborationUpdate, error)
+	ListUpdatesAfter(ctx context.Context, q repository.Querier, pageID uuid.UUID, minID int64, limit int) ([]repository.CollaborationUpdate, error)
 	AppendUpdate(context.Context, repository.Querier, uuid.UUID, uuid.UUID, string, []byte) (repository.CollaborationUpdate, error)
 }
+
+// collaborationReplayBatchSize bounds the per-call result set for the
+// update log on join replay. The full replay loops in batches; a flood
+// of updates between snapshots cannot blow up the heap on one trip
+// because each round-trip is capped at this many rows.
+const collaborationReplayBatchSize = 1000
 
 // pageProjectionRepository is the subset of repository.PageRepo the Hub
 // uses to project the latest CRDT-derived PageData snapshot onto the page
@@ -90,10 +97,23 @@ type Hub struct {
 
 	// frameObserver, when non-nil, is notified once per inbound frame.
 	// Wired by SetFrameObserver from cmd; nil in tests by default.
-	frameObserver FrameObserver
+	// Stored as atomic.Pointer so observeFrame can read it lock-free
+	// on every frame and SetFrameObserver can safely run after the
+	// hub has started serving requests (e.g. a future hot-swap of the
+	// metrics backend).
+	frameObserver atomic.Pointer[frameObserverHolder]
 
 	mu    sync.RWMutex
 	rooms map[uuid.UUID]*Room
+}
+
+// frameObserverHolder boxes the interface value so atomic.Pointer (which
+// stores *T) can hold an arbitrary FrameObserver implementation. Storing
+// the interface directly via atomic.Value would panic if SetFrameObserver
+// were ever called with a different concrete type; the holder pattern
+// sidesteps that.
+type frameObserverHolder struct {
+	o FrameObserver
 }
 
 // NewHub builds a Hub with the given persistence layer. authorize may be
@@ -121,12 +141,20 @@ func NewHub(
 	}
 }
 
-// SetReauthInterval overrides the periodic reauth cadence. Mainly for
-// tests that want to observe a kick within a few hundred ms.
+// SetReauthInterval overrides the periodic reauth cadence.
+//
+// NOT runtime-safe: read in runReauthLoop without synchronisation, so
+// this MUST be called before Serve is reached for any connection. The
+// happens-before edge from goroutine start covers single-shot startup
+// configuration; concurrent mutation during serving would race.
+// Intended for tests that want to observe a kick within a few hundred ms.
 func (h *Hub) SetReauthInterval(d time.Duration) { h.reauthInterval = d }
 
-// SetMaxConnsPerRoom overrides the per-page connection cap. Mainly for
-// tests that want to exercise the room-full path with a small cap.
+// SetMaxConnsPerRoom overrides the per-page connection cap.
+//
+// NOT runtime-safe: read in joinOrCreateRoom without synchronisation.
+// Same startup-only contract as SetReauthInterval. Mainly for tests
+// that want to exercise the room-full path with a small cap.
 func (h *Hub) SetMaxConnsPerRoom(n int) {
 	if n > 0 {
 		h.maxConnsPerRoom = n
@@ -135,7 +163,10 @@ func (h *Hub) SetMaxConnsPerRoom(n int) {
 
 // SetMessageRate overrides the per-connection rate limit applied to all
 // inbound frames except clean leaves. r is the steady-state rate in
-// messages/second; burst is the maximum burst. Mainly for tests that
+// messages/second; burst is the maximum burst.
+//
+// NOT runtime-safe: read in Serve without synchronisation. Same
+// startup-only contract as SetReauthInterval. Mainly for tests that
 // want to trip the rate_limited error envelope within a few frames.
 func (h *Hub) SetMessageRate(r rate.Limit, burst int) {
 	h.msgRate = r
@@ -168,37 +199,161 @@ func (h *Hub) Stats() (rooms int, connections int) {
 	return rooms, connections
 }
 
-// FrameObserver receives one call per inbound websocket frame, tagged
-// with the client message type. Implemented by observability.Metrics in
-// production; nil-safe so tests can run without metrics.
+// FrameObserver is the realtime hub's metrics sink. ObserveFrame is
+// called once per inbound websocket frame (tagged with the message
+// type); ObserveAbandonedWrite is called when a doc-update persist
+// fails because the underlying connection context was cancelled — Yjs
+// idempotency lets the client retry on reconnect, but the write itself
+// was lost. The metric lets ops see how often that path fires; a slow
+// climb is fine, a steady ramp suggests the protocol assumption that
+// "retries fill the gap" is being violated.
+//
+// Implemented by observability.Metrics in production; nil-safe so tests
+// can run without metrics.
 type FrameObserver interface {
 	ObserveFrame(msgType string)
+	ObserveAbandonedWrite()
 }
 
-// SetFrameObserver wires an observer for inbound frame counts. Called
-// once at startup, before Serve is reached; not safe to swap at runtime.
-func (h *Hub) SetFrameObserver(o FrameObserver) { h.frameObserver = o }
+// SetFrameObserver wires an observer for inbound frame counts. Safe to
+// call before or after Serve has begun: the observer is stored via
+// atomic.Pointer so observeFrame's per-frame read is lock-free and any
+// concurrent SetFrameObserver call publishes atomically. Passing nil
+// disables observation.
+func (h *Hub) SetFrameObserver(o FrameObserver) {
+	if o == nil {
+		h.frameObserver.Store(nil)
+		return
+	}
+	h.frameObserver.Store(&frameObserverHolder{o: o})
+}
 
 func (h *Hub) observeFrame(msgType string) {
-	if h.frameObserver != nil {
-		h.frameObserver.ObserveFrame(msgType)
+	holder := h.frameObserver.Load()
+	if holder == nil || holder.o == nil {
+		return
+	}
+	holder.o.ObserveFrame(msgType)
+}
+
+// observeAbandonedWrite increments the abandoned-write counter when a
+// doc-update persist fails because ctx was cancelled (the client
+// disconnected mid-INSERT). Nil-safe.
+func (h *Hub) observeAbandonedWrite() {
+	holder := h.frameObserver.Load()
+	if holder == nil || holder.o == nil {
+		return
+	}
+	holder.o.ObserveAbandonedWrite()
+}
+
+// defaultIdleRoomSweepInterval is the cadence at which Run sweeps the
+// rooms map for entries that hold a zero-conn Room but were not deleted
+// by the onEmpty callback. In normal operation the callback handles it;
+// the sweep is a defensive belt-and-braces for missed cleanups (e.g. a
+// panic in handleDisconnect before remove fires).
+const defaultIdleRoomSweepInterval = 30 * time.Second
+
+// Run blocks until ctx is cancelled, running periodic housekeeping on
+// the hub. Today that means sweeping idle rooms — entries in h.rooms
+// whose underlying Room has zero connections — which guards against the
+// rooms map growing unbounded if a future code change ever fails to
+// fire onEmpty. Safe to call without Run too: every Hub method works
+// standalone; Run just provides the defensive sweep.
+//
+// Intended call site: cmd/backend serves the HTTP listener and Run in
+// parallel via the same parent ctx, so both terminate on SIGTERM.
+func (h *Hub) Run(ctx context.Context) {
+	h.runWithSweepInterval(ctx, defaultIdleRoomSweepInterval)
+}
+
+// runWithSweepInterval is the test seam for Run.
+func (h *Hub) runWithSweepInterval(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		<-ctx.Done()
+		return
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			h.sweepIdleRooms()
+		}
 	}
 }
 
-// getOrCreateRoom returns the room for pageID, creating it lazily. The
-// onEmpty callback removes the room from the registry under the same lock
-// so a brand-new joiner cannot race a teardown.
-func (h *Hub) getOrCreateRoom(pageID uuid.UUID) *Room {
+// sweepIdleRooms drops rooms whose underlying Room has zero
+// connections. Exposed for tests via a separate method so they can
+// trigger one sweep without spinning up the ticker goroutine.
+func (h *Hub) sweepIdleRooms() {
+	h.mu.Lock()
+	for pageID, room := range h.rooms {
+		// size() takes room.mu — fine to call under h.mu because the
+		// lock order h.mu → room.mu is the same as every other hub
+		// read path.
+		if room.size() == 0 {
+			delete(h.rooms, pageID)
+		}
+	}
+	h.mu.Unlock()
+}
+
+// joinOrCreateRoom attaches conn to the room for pageID, creating the
+// room lazily if needed. Returns the room (nil iff outcome != addOK)
+// and the addOutcome for the caller to render an error envelope.
+//
+// Atomicity matters here on BOTH branches:
+//
+//   - Create branch: between publishing a fresh room into h.rooms and
+//     running its first room.add(conn), the room briefly sits in the
+//     registry with size() == 0. The idle-room sweeper and the
+//     onEmpty callback both treat size() == 0 as "drop this room"; a
+//     sweep tick interleaved between publish and add would unregister
+//     a room that already had a connection on the way in. The next
+//     client for the same page would create a fresh room and split
+//     presence.
+//
+//   - Existing branch: between releasing h.mu after looking up the
+//     room and running room.add(conn), the LAST remaining conn could
+//     remove itself; that fires onEmpty, which then takes h.mu and
+//     deletes the entry from h.rooms because size() == 0 still holds
+//     (the joiner has not added yet). The joiner's room.add then
+//     succeeds on an orphan Room that nobody else can find — same
+//     split-presence bug as the create branch.
+//
+// Fix: hold h.mu for the WHOLE flow, including room.add. Under this
+// invariant:
+//
+//   - Other goroutines (sweep, IsRoomActive, Stats, onEmpty, future
+//     joiners) can only observe the room once it already has
+//     size() >= 1 after our add.
+//   - onEmpty's recheck (`if room.size() == 0`) is correct even
+//     against this path because by the time onEmpty gets h.mu, we have
+//     already incremented size.
+//   - Lock order h.mu → r.mu (from r.add taking r.mu inside) matches
+//     every other path (sweep, IsRoomActive, Stats), so no deadlock.
+//
+// The pre-add for a brand-new room is uncontested (no other goroutine
+// holds a pointer yet) and is guaranteed addOK in steady state; we
+// still check defensively in case a future Room invariant changes.
+func (h *Hub) joinOrCreateRoom(pageID uuid.UUID, conn *Conn) (*Room, addOutcome) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+
 	if r, ok := h.rooms[pageID]; ok {
-		return r
+		return r, r.add(conn)
 	}
+
 	r := newRoom(pageID, func() {
 		h.mu.Lock()
 		// Only drop the room if it is still empty under the write lock
 		// — between the unlock in Room.remove and re-acquiring here, a
-		// new joiner could have arrived.
+		// new joiner could have arrived (and now will arrive only
+		// AFTER this defer-driven path releases h.mu, because the
+		// joiner contends on the same h.mu).
 		if room, ok := h.rooms[pageID]; ok && room.size() == 0 {
 			delete(h.rooms, pageID)
 		}
@@ -207,8 +362,14 @@ func (h *Hub) getOrCreateRoom(pageID uuid.UUID) *Room {
 	if h.maxConnsPerRoom > 0 {
 		r.maxConns = h.maxConnsPerRoom
 	}
+	outcome := r.add(conn)
+	if outcome != addOK {
+		// Unreachable for a fresh room. Don't publish a half-baked
+		// entry; surface the outcome so Serve can close cleanly.
+		return nil, outcome
+	}
 	h.rooms[pageID] = r
-	return r
+	return r, addOK
 }
 
 // Serve attaches an already-accepted websocket to the page's room and runs
@@ -222,9 +383,8 @@ func (h *Hub) Serve(ctx context.Context, ws *websocket.Conn, pageID uuid.UUID, u
 	if h.msgRate > 0 && h.msgBurst > 0 {
 		conn.limiter = rate.NewLimiter(h.msgRate, h.msgBurst)
 	}
-	room := h.getOrCreateRoom(pageID)
-
-	switch room.add(conn) {
+	room, outcome := h.joinOrCreateRoom(pageID, conn)
+	switch outcome {
 	case addAtCap:
 		// Synchronously deliver an error frame before closing. We have
 		// not started the write pump yet, so write to the ws directly.
@@ -427,34 +587,37 @@ func frameTypeLabel(msg ClientMessage, frameErr error) string {
 	}
 }
 
-// handleJoin completes the join handshake. Holds room.historyMu for the
-// entire snapshot + replay + markJoined sequence so concurrent doc-updates
-// from peers cannot persist or broadcast between our SELECT and our
-// markJoined — that would leave the joiner missing live updates.
+// handleJoin completes the join handshake in two phases:
 //
-// Ordering inside the lock:
-//  1. Stash client-supplied metadata on the connection.
-//  2. Enqueue the joined envelope, the replay of persisted updates, and
-//     the presence-list — all while conn.joined is still false, so other
-//     connections (which would have to wait on historyMu anyway) won't
-//     include us in any concurrent broadcast.
-//  3. Mark conn.joined.
-//  4. Broadcast our presence to other peers (an awareness frame).
+//	Phase A (no lock): GetState plus the bulk of ListUpdatesAfter
+//	                   pagination runs WITHOUT historyMu, so concurrent
+//	                   doc-update broadcasts to other peers can proceed
+//	                   while a slow joiner is loading history.
+//	Phase B (lock):    re-acquire historyMu, drain any updates that
+//	                   arrived after Phase A's last read, then enqueue
+//	                   the presence-list, markJoined, and broadcast our
+//	                   arrival. The lock window is small — just one
+//	                   catch-up SELECT plus the bookkeeping.
+//
+// Correctness invariant: every update with id > snapshot.stateVersion
+// must reach the joiner's sendCh exactly once and in id-ascending order.
+//   - Phase A enqueues every update up to some watermark headSeen.
+//   - Phase B holds historyMu, blocking handleDocUpdate, then SELECTs
+//     ids > headSeen and enqueues them. Any update appended after the
+//     lock is held arrives via room.broadcast AFTER markJoined.
+//   - Same goroutine enqueues both phases, so FIFO order in sendCh is
+//     guaranteed by the channel.
 //
 // Any DB failure during the snapshot/replay enqueue logs at Error and
-// closes this connection; we return nil so the read loop's caller (Serve)
-// does not log the same incident a second time at Debug.
+// closes this connection; we return nil so the read loop's caller
+// (Serve) does not log the same incident a second time at Debug.
 func (h *Hub) handleJoin(ctx context.Context, room *Room, conn *Conn, pageID uuid.UUID, msg ClientMessage) error {
 	if room.isJoined(conn.id) {
 		conn.writeError(ErrCodeAlreadyJoined, "join already accepted on this connection")
 		return nil
 	}
 
-	room.historyMu.Lock()
-	defer room.historyMu.Unlock()
-
-	room.setClientMetadata(conn.id, msg.DisplayName, msg.Color)
-
+	// --- Phase A: no lock. ---
 	// Pull the latest compacted state row (if any) plus updates beyond
 	// its state_version. The client merges them via the CRDT library.
 	state, stateErr := h.repo.GetState(ctx, h.pool, pageID)
@@ -463,7 +626,7 @@ func (h *Hub) handleJoin(ctx context.Context, room *Room, conn *Conn, pageID uui
 		Type:         MsgTypeJoined,
 		ConnectionID: conn.id,
 		UserID:       conn.user.ID.String(),
-		DisplayName:  conn.effectiveDisplayName(),
+		DisplayName:  fallbackDisplayName(msg.DisplayName, conn.user.DisplayName),
 		Role:         conn.role,
 	}
 	if stateErr == nil {
@@ -481,23 +644,34 @@ func (h *Hub) handleJoin(ctx context.Context, room *Room, conn *Conn, pageID uui
 	}
 	conn.enqueue(joined)
 
-	updates, err := h.repo.ListUpdatesAfter(ctx, h.pool, pageID, minID)
+	headSeen, err := h.replayUpdates(ctx, conn, pageID, minID)
 	if err != nil {
-		h.logger.Error("list collaboration updates",
+		h.logger.Error("list collaboration updates (phase A)",
 			slog.String("page_id", pageID.String()),
 			slog.Any("error", err))
 		conn.writeError(ErrCodeInternal, "failed to load collaboration history")
 		conn.closeWithReason(websocket.StatusInternalError, "load history failed")
 		return nil
 	}
-	for _, u := range updates {
-		id := u.ID
-		conn.enqueue(ServerMessage{
-			Type:     MsgTypeDocUpdate,
-			UserID:   u.UserID.String(),
-			Update:   base64.StdEncoding.EncodeToString(u.UpdateData),
-			UpdateID: &id,
-		})
+
+	// --- Phase B: historyMu held. ---
+	room.historyMu.Lock()
+	defer room.historyMu.Unlock()
+
+	// Stash client-supplied metadata under the lock so concurrent
+	// broadcasts/presence iterations see consistent fields.
+	room.setClientMetadata(conn.id, msg.DisplayName, msg.Color)
+
+	// Catch up on anything that appended while Phase A was running.
+	// We hold historyMu, so handleDocUpdate is blocked from here until
+	// after we markJoined and release the lock.
+	if _, err := h.replayUpdates(ctx, conn, pageID, headSeen); err != nil {
+		h.logger.Error("list collaboration updates (phase B catch-up)",
+			slog.String("page_id", pageID.String()),
+			slog.Any("error", err))
+		conn.writeError(ErrCodeInternal, "failed to load collaboration history")
+		conn.closeWithReason(websocket.StatusInternalError, "load history failed")
+		return nil
 	}
 
 	// Tell the newcomer who is already in the room (excluding self).
@@ -516,15 +690,59 @@ func (h *Hub) handleJoin(ctx context.Context, room *Room, conn *Conn, pageID uui
 
 	// Tell everyone else that a new presence joined. Using an awareness
 	// envelope keeps the protocol surface flat — clients render presence
-	// updates from a single message type.
+	// updates from a single message type. Pull the effective name from
+	// the room (under RLock) instead of from a *Conn field, since the
+	// per-conn presence state now lives in Room.state.
 	room.broadcast(ServerMessage{
 		Type:         MsgTypeAwareness,
 		ConnectionID: conn.id,
 		UserID:       conn.user.ID.String(),
-		DisplayName:  conn.effectiveDisplayName(),
+		DisplayName:  room.snapshotDisplayName(conn),
 		Role:         conn.role,
 	}, conn.id)
 	return nil
+}
+
+// replayUpdates pages through page_collaboration_updates with id > minID,
+// enqueueing each row as a MsgTypeDocUpdate frame on conn. Returns the
+// highest id observed (or minID if nothing matched), which the caller
+// uses as the watermark for the next replay phase. Stops when a batch
+// returns fewer rows than the configured page size.
+func (h *Hub) replayUpdates(ctx context.Context, conn *Conn, pageID uuid.UUID, minID int64) (int64, error) {
+	headSeen := minID
+	for {
+		batch, err := h.repo.ListUpdatesAfter(ctx, h.pool, pageID, headSeen, collaborationReplayBatchSize)
+		if err != nil {
+			return headSeen, err
+		}
+		if len(batch) == 0 {
+			return headSeen, nil
+		}
+		for _, u := range batch {
+			id := u.ID
+			conn.enqueue(ServerMessage{
+				Type:     MsgTypeDocUpdate,
+				UserID:   u.UserID.String(),
+				Update:   base64.StdEncoding.EncodeToString(u.UpdateData),
+				UpdateID: &id,
+			})
+		}
+		headSeen = batch[len(batch)-1].ID
+		if len(batch) < collaborationReplayBatchSize {
+			return headSeen, nil
+		}
+	}
+}
+
+// fallbackDisplayName picks the client-supplied display name when it is
+// non-empty, otherwise the user's canonical name. Used to build the
+// joined envelope before setClientMetadata has stamped the conn fields
+// (the joined envelope is enqueued in Phase A, outside the room lock).
+func fallbackDisplayName(client, canonical string) string {
+	if client != "" {
+		return client
+	}
+	return canonical
 }
 
 // handleAwareness records the client's latest awareness payload and
@@ -541,7 +759,7 @@ func (h *Hub) handleAwareness(room *Room, conn *Conn, msg ClientMessage) {
 		Type:         MsgTypeAwareness,
 		ConnectionID: conn.id,
 		UserID:       conn.user.ID.String(),
-		DisplayName:  conn.effectiveDisplayName(),
+		DisplayName:  room.snapshotDisplayName(conn),
 		Role:         conn.role,
 		Awareness:    msg.Awareness,
 	}, conn.id)
@@ -609,10 +827,25 @@ func (h *Hub) handleDocUpdate(ctx context.Context, room *Room, conn *Conn, pageI
 		saved, err = h.repo.AppendUpdate(ctx, h.pool, pageID, conn.user.ID, CRDTProvider, data)
 	}
 	if err != nil {
-		h.logger.Error("append collaboration update",
-			slog.String("page_id", pageID.String()),
-			slog.String("connection_id", conn.id),
-			slog.Any("error", err))
+		// A ctx-cancelled persist is the C6 "abandoned write" case
+		// the audit called out: the client disconnected mid-INSERT
+		// so the row never landed, and Yjs idempotency relies on the
+		// client retrying on reconnect. Count it so ops can spot a
+		// steady ramp (which would mean the protocol assumption is
+		// being violated). Other errors are still logged at Error
+		// and surfaced to the client as ErrCodeInternal.
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			h.observeAbandonedWrite()
+			h.logger.Debug("collaboration update abandoned mid-persist",
+				slog.String("page_id", pageID.String()),
+				slog.String("connection_id", conn.id),
+				slog.Any("error", err))
+		} else {
+			h.logger.Error("append collaboration update",
+				slog.String("page_id", pageID.String()),
+				slog.String("connection_id", conn.id),
+				slog.Any("error", err))
+		}
 		conn.writeError(ErrCodeInternal, "failed to persist update")
 		// Persistence failure is recoverable — keep the connection so
 		// the client can retry. Returning nil keeps the read loop alive.
@@ -640,15 +873,15 @@ func (h *Hub) handleDocUpdate(ctx context.Context, room *Room, conn *Conn, pageI
 // fires only if the connection had completed its join — no point telling
 // peers about a presence they never saw.
 func (h *Hub) handleDisconnect(room *Room, conn *Conn) {
-	removed, wasJoined := room.remove(conn.id)
-	if !removed || !wasJoined {
+	out := room.remove(conn)
+	if !out.removed || !out.wasJoined {
 		return
 	}
 	room.broadcast(ServerMessage{
 		Type:         MsgTypeAwareness,
 		ConnectionID: conn.id,
 		UserID:       conn.user.ID.String(),
-		DisplayName:  conn.effectiveDisplayName(),
+		DisplayName:  out.displayName,
 		Role:         conn.role,
 		Awareness:    json.RawMessage("null"),
 	}, conn.id)
