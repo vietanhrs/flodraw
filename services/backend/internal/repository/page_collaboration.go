@@ -107,11 +107,10 @@ ORDER BY id ASC`
 // persisted CRDT state, direct PATCH pageData must return 409".
 func (r *PageCollaborationRepo) HasAnyData(ctx context.Context, q Querier, pageID uuid.UUID) (bool, error) {
 	const sql = `
-SELECT EXISTS (
-  SELECT 1 FROM page_collaboration_states WHERE page_id = $1
-  UNION ALL
-  SELECT 1 FROM page_collaboration_updates WHERE page_id = $1
-)`
+SELECT
+  EXISTS (SELECT 1 FROM page_collaboration_states  WHERE page_id = $1)
+  OR
+  EXISTS (SELECT 1 FROM page_collaboration_updates WHERE page_id = $1)`
 	var exists bool
 	if err := q.QueryRow(ctx, sql, pageID).Scan(&exists); err != nil {
 		return false, fmt.Errorf("check page_collaboration data: %w", err)

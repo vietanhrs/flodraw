@@ -14,9 +14,33 @@ import (
 	"github.com/coder/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/time/rate"
 
 	"github.com/vietanhrs/flodraw/services/backend/internal/realtime"
 )
+
+// collabWSURL returns the ws:// URL for the page's collaboration endpoint.
+func collabWSURL(h *harness, pageID string) string {
+	return strings.Replace(h.srv.URL, "http://", "ws://", 1) + "/v1/pages/" + pageID + "/collaboration"
+}
+
+// sessionHeader builds a single RFC-6265-shaped Cookie header from a
+// session client's cookie jar. websocket.Dial does not consult cookie
+// jars on its own, so we copy cookies manually.
+func sessionHeader(t *testing.T, h *harness, u *userSession, pageID string) http.Header {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, h.srv.URL+"/v1/pages/"+pageID+"/collaboration", nil)
+	require.NoError(t, err)
+	hdr := http.Header{}
+	if cookies := u.client.Jar.Cookies(req.URL); len(cookies) > 0 {
+		parts := make([]string, 0, len(cookies))
+		for _, c := range cookies {
+			parts = append(parts, c.Name+"="+c.Value)
+		}
+		hdr.Set("Cookie", strings.Join(parts, "; "))
+	}
+	return hdr
+}
 
 // dialCollab opens a websocket connection to the collaboration endpoint
 // for pageID, carrying the session cookie from u.client's jar. The Origin
@@ -24,21 +48,11 @@ import (
 // server side when missing, which mirrors how non-browser clients connect.
 func dialCollab(t *testing.T, h *harness, u *userSession, pageID string) *websocket.Conn {
 	t.Helper()
-	wsURL := strings.Replace(h.srv.URL, "http://", "ws://", 1) + "/v1/pages/" + pageID + "/collaboration"
-
-	// Build a *http.Request so we can copy cookies from the jar manually
-	// — websocket.Dial does not consult cookie jars on its own.
-	req, err := http.NewRequest(http.MethodGet, h.srv.URL+"/v1/pages/"+pageID+"/collaboration", nil)
-	require.NoError(t, err)
-	cookies := u.client.Jar.Cookies(req.URL)
-	hdr := http.Header{}
-	for _, c := range cookies {
-		hdr.Add("Cookie", c.Name+"="+c.Value)
-	}
+	hdr := sessionHeader(t, h, u, pageID)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	conn, resp, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: hdr})
+	conn, resp, err := websocket.Dial(ctx, collabWSURL(h, pageID), &websocket.DialOptions{HTTPHeader: hdr})
 	require.NoError(t, err, "ws dial; resp: %+v", resp)
 	t.Cleanup(func() { _ = conn.Close(websocket.StatusNormalClosure, "test done") })
 	return conn
@@ -83,6 +97,7 @@ func makePage(t *testing.T, h *harness, u *userSession) string {
 func TestE2E_Collaboration_RequiresSession(t *testing.T) {
 	h := newHarness(t)
 	is := assert.New(t)
+	must := require.New(t)
 
 	// Build a no-cookie client and try to upgrade.
 	c := h.client(t)
@@ -92,9 +107,8 @@ func TestE2E_Collaboration_RequiresSession(t *testing.T) {
 	defer cancel()
 	_, resp, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPClient: c})
 	is.Error(err, "unauthenticated upgrade must fail")
-	if resp != nil {
-		is.Equal(http.StatusUnauthorized, resp.StatusCode)
-	}
+	must.NotNil(resp, "dial without session should still produce an HTTP response")
+	is.Equal(http.StatusUnauthorized, resp.StatusCode)
 }
 
 func TestE2E_Collaboration_JoinAndDocUpdateBroadcast(t *testing.T) {
@@ -288,14 +302,14 @@ func TestE2E_Collaboration_RejectsViewer(t *testing.T) {
 	resp, _ := h.do(t, owner.client, http.MethodPost, "/v1/teams/"+owner.teamID+"/members",
 		map[string]any{"email": "viewer-rejected@example.com", "role": "viewer"}, owner.withCSRF())
 	must.Equal(http.StatusAccepted, resp.StatusCode)
-	// Pull the invite token off the DB so we can accept via the session.
-	var rawHash, inviteID string
-	row := h.pool.QueryRow(context.Background(),
-		`SELECT id::text, token_hash FROM team_invites WHERE team_id = $1 AND email = $2`,
-		owner.teamID, "viewer-rejected@example.com")
-	must.NoError(row.Scan(&inviteID, &rawHash))
+	// Pull the invite id and replace its hash with a known plaintext so
+	// the test can drive the accept endpoint without intercepting an
+	// email-sent token.
+	var inviteID string
+	must.NoError(h.pool.QueryRow(context.Background(),
+		`SELECT id::text FROM team_invites WHERE team_id = $1 AND email = $2`,
+		owner.teamID, "viewer-rejected@example.com").Scan(&inviteID))
 
-	// We don't know the raw token from outside, so insert a known one.
 	known := "raw-viewer-token-value-with-enough-entropy-XYZ"
 	_, err := h.pool.Exec(context.Background(),
 		`UPDATE team_invites SET token_hash = $1 WHERE id = $2`, hashOf(t, known), inviteID)
@@ -309,17 +323,11 @@ func TestE2E_Collaboration_RejectsViewer(t *testing.T) {
 	pageID := makePage(t, h, owner)
 
 	// Viewer attempts to upgrade — server must return 403 before upgrading.
-	wsURL := strings.Replace(h.srv.URL, "http://", "ws://", 1) + "/v1/pages/" + pageID + "/collaboration"
-	req, err := http.NewRequest(http.MethodGet, h.srv.URL+"/v1/pages/"+pageID+"/collaboration", nil)
-	must.NoError(err)
-	cookies := viewer.client.Jar.Cookies(req.URL)
-	hdr := http.Header{}
-	for _, c := range cookies {
-		hdr.Add("Cookie", c.Name+"="+c.Value)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, dresp, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: hdr})
+	_, dresp, err := websocket.Dial(ctx, collabWSURL(h, pageID), &websocket.DialOptions{
+		HTTPHeader: sessionHeader(t, h, viewer, pageID),
+	})
 	is.Error(err, "viewer upgrade must fail")
 	must.NotNil(dresp)
 	is.Equal(http.StatusForbidden, dresp.StatusCode)
@@ -398,4 +406,343 @@ func TestE2E_PatchPage_DataReturns409WhenRoomActive(t *testing.T) {
 	}, owner.withCSRF())
 	is.Equal(http.StatusConflict, resp.StatusCode)
 	is.Contains(string(body), "page_has_crdt_state")
+}
+
+// joinSucceeds drains the joined + presence-list frames after a Join
+// message. The first awareness frame about other peers (if any) follows.
+func joinSucceeds(t *testing.T, conn *websocket.Conn) {
+	t.Helper()
+	writeClientMessage(t, conn, realtime.ClientMessage{Type: realtime.MsgTypeJoin})
+	joined := readServerMessage(t, conn)
+	require.Equal(t, realtime.MsgTypeJoined, joined.Type)
+	pl := readServerMessage(t, conn)
+	require.Equal(t, realtime.MsgTypePresenceList, pl.Type)
+}
+
+func TestE2E_Collaboration_AwarenessRebroadcast(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+
+	owner := signupSession(t, h, "aware-owner@example.com")
+	pageID := makePage(t, h, owner)
+
+	c1 := dialCollab(t, h, owner, pageID)
+	c2 := dialCollab(t, h, owner, pageID)
+	joinSucceeds(t, c1)
+	joinSucceeds(t, c2)
+	// c1 received c2's join-awareness — drain.
+	_ = readServerMessage(t, c1)
+
+	payload := json.RawMessage(`{"cursor":{"x":10,"y":20}}`)
+	writeClientMessage(t, c1, realtime.ClientMessage{
+		Type:      realtime.MsgTypeAwareness,
+		Awareness: payload,
+	})
+
+	got := readServerMessage(t, c2)
+	is.Equal(realtime.MsgTypeAwareness, got.Type)
+	is.Equal(payload, got.Awareness)
+}
+
+func TestE2E_Collaboration_LeaveBroadcastsNullAwareness(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+
+	owner := signupSession(t, h, "leave-owner@example.com")
+	pageID := makePage(t, h, owner)
+
+	c1 := dialCollab(t, h, owner, pageID)
+	c2 := dialCollab(t, h, owner, pageID)
+	joinSucceeds(t, c1)
+	joinSucceeds(t, c2)
+	leaverConnID := readServerMessage(t, c1).ConnectionID // c2's awareness arrival
+
+	// c2 closes cleanly. c1 must see a null-awareness frame about c2.
+	_ = c2.Close(websocket.StatusNormalClosure, "leave")
+
+	gone := readServerMessage(t, c1)
+	is.Equal(realtime.MsgTypeAwareness, gone.Type)
+	is.Equal(leaverConnID, gone.ConnectionID)
+	is.Equal(json.RawMessage("null"), gone.Awareness)
+}
+
+func TestE2E_Collaboration_DocUpdateBeforeJoinReturnsError(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+
+	owner := signupSession(t, h, "early-update@example.com")
+	pageID := makePage(t, h, owner)
+	c := dialCollab(t, h, owner, pageID)
+
+	writeClientMessage(t, c, realtime.ClientMessage{
+		Type:   realtime.MsgTypeDocUpdate,
+		Update: base64.StdEncoding.EncodeToString([]byte{0x01}),
+	})
+	got := readServerMessage(t, c)
+	is.Equal(realtime.MsgTypeError, got.Type)
+	is.Equal(realtime.ErrCodeNotJoined, got.Code)
+}
+
+func TestE2E_Collaboration_DoubleJoinReturnsError(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+
+	owner := signupSession(t, h, "double-join@example.com")
+	pageID := makePage(t, h, owner)
+	c := dialCollab(t, h, owner, pageID)
+	joinSucceeds(t, c)
+
+	writeClientMessage(t, c, realtime.ClientMessage{Type: realtime.MsgTypeJoin})
+	got := readServerMessage(t, c)
+	is.Equal(realtime.MsgTypeError, got.Type)
+	is.Equal(realtime.ErrCodeAlreadyJoined, got.Code)
+}
+
+func TestE2E_Collaboration_UnknownMessageTypeReturnsError(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+
+	owner := signupSession(t, h, "unknown-type@example.com")
+	pageID := makePage(t, h, owner)
+	c := dialCollab(t, h, owner, pageID)
+	joinSucceeds(t, c)
+
+	writeClientMessage(t, c, realtime.ClientMessage{Type: "garbage-type"})
+	got := readServerMessage(t, c)
+	is.Equal(realtime.MsgTypeError, got.Type)
+	is.Equal(realtime.ErrCodeInvalidMessage, got.Code)
+}
+
+func TestE2E_Collaboration_InvalidBase64DocUpdateReturnsError(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+
+	owner := signupSession(t, h, "bad-b64@example.com")
+	pageID := makePage(t, h, owner)
+	c := dialCollab(t, h, owner, pageID)
+	joinSucceeds(t, c)
+
+	writeClientMessage(t, c, realtime.ClientMessage{
+		Type:   realtime.MsgTypeDocUpdate,
+		Update: "not base64!",
+	})
+	got := readServerMessage(t, c)
+	is.Equal(realtime.MsgTypeError, got.Type)
+	is.Equal(realtime.ErrCodeInvalidMessage, got.Code)
+}
+
+func TestE2E_Collaboration_LeaveMessageClosesConnection(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+
+	owner := signupSession(t, h, "leave-msg@example.com")
+	pageID := makePage(t, h, owner)
+	c := dialCollab(t, h, owner, pageID)
+	joinSucceeds(t, c)
+
+	writeClientMessage(t, c, realtime.ClientMessage{Type: realtime.MsgTypeLeave})
+
+	// After the server processes the leave, the next Read should fail with
+	// a normal close status (or similar). Use a short deadline.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, _, err := c.Read(ctx)
+	is.Error(err, "server should close the connection after leave")
+}
+
+func TestE2E_Collaboration_RejectsNonTeamMember(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+	must := require.New(t)
+
+	owner := signupSession(t, h, "owner-cross@example.com")
+	stranger := signupSession(t, h, "stranger@example.com")
+	pageID := makePage(t, h, owner)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, resp, err := websocket.Dial(ctx, collabWSURL(h, pageID), &websocket.DialOptions{
+		HTTPHeader: sessionHeader(t, h, stranger, pageID),
+	})
+	is.Error(err, "non-team-member upgrade must fail")
+	must.NotNil(resp)
+	// stranger isn't a team member → ResolvePageAccess returns
+	// ErrForbidden → 403.
+	is.Equal(http.StatusForbidden, resp.StatusCode)
+}
+
+func TestE2E_Collaboration_RoomFullReturnsKickedFrame(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+	must := require.New(t)
+
+	// Cap the room at 1 so the second join trips the room-full path.
+	h.hub.SetMaxConnsPerRoom(1)
+
+	owner := signupSession(t, h, "room-full@example.com")
+	pageID := makePage(t, h, owner)
+
+	c1 := dialCollab(t, h, owner, pageID)
+	joinSucceeds(t, c1)
+
+	// Dial a second connection. The server accepts the WS upgrade then
+	// immediately sends a kicked frame with room_full and closes. So Dial
+	// itself succeeds; the first Read returns the kicked frame.
+	c2hdr := sessionHeader(t, h, owner, pageID)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c2, _, err := websocket.Dial(ctx, collabWSURL(h, pageID), &websocket.DialOptions{HTTPHeader: c2hdr})
+	must.NoError(err)
+	t.Cleanup(func() { _ = c2.Close(websocket.StatusNormalClosure, "test done") })
+
+	got := readServerMessage(t, c2)
+	is.Equal(realtime.MsgTypeKicked, got.Type)
+	is.Equal(realtime.ErrCodeRoomFull, got.Code)
+}
+
+// TestE2E_Collaboration_RateLimitCoversAllMessageTypes verifies the fix
+// for the bug where the limiter only ran inside handleAwareness/
+// handleDocUpdate. With the limiter at the top of runReadLoop, a client
+// spamming unknown-type / repeated-join / malformed frames must also
+// trip rate_limited after the burst is exhausted.
+func TestE2E_Collaboration_RateLimitCoversAllMessageTypes(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+
+	// Tight bucket: burst=2 so the third frame in a short window is
+	// throttled. Steady-state rate is irrelevant in this test because
+	// we send a small burst.
+	h.hub.SetMessageRate(rate.Limit(2), 2)
+
+	owner := signupSession(t, h, "ratelimit-owner@example.com")
+	pageID := makePage(t, h, owner)
+
+	c := dialCollab(t, h, owner, pageID)
+
+	// 1) Send a join — consumes 1 token, succeeds.
+	writeClientMessage(t, c, realtime.ClientMessage{Type: realtime.MsgTypeJoin})
+	joined := readServerMessage(t, c)
+	is.Equal(realtime.MsgTypeJoined, joined.Type)
+	pl := readServerMessage(t, c)
+	is.Equal(realtime.MsgTypePresenceList, pl.Type)
+
+	// 2) Spam unknown-type frames. With burst=2 only one more passes
+	// the limiter (returning invalid_message); the next ones should
+	// trip rate_limited.
+	for i := 0; i < 5; i++ {
+		writeClientMessage(t, c, realtime.ClientMessage{Type: "garbage-type"})
+	}
+
+	// We expect one invalid_message envelope (the one that consumed the
+	// remaining token) followed by rate_limited envelopes for the rest.
+	sawInvalid := false
+	sawRateLimited := false
+	for i := 0; i < 5; i++ {
+		got := readServerMessage(t, c)
+		if got.Type != realtime.MsgTypeError {
+			continue
+		}
+		switch got.Code {
+		case realtime.ErrCodeInvalidMessage:
+			sawInvalid = true
+		case realtime.ErrCodeRateLimited:
+			sawRateLimited = true
+		}
+	}
+	is.True(sawInvalid, "first or second spam frame should still surface as invalid_message")
+	is.True(sawRateLimited, "rate limiter must apply to unknown-type frames — this was the bug")
+}
+
+func TestE2E_Collaboration_RateLimitCoversRepeatedJoin(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+
+	// burst=1: only one frame in the immediate window. The legitimate
+	// join consumes it; subsequent join spam must be rate_limited
+	// (NOT already_joined, which would mean rate limit was bypassed).
+	h.hub.SetMessageRate(rate.Limit(1), 1)
+
+	owner := signupSession(t, h, "ratelimit-join@example.com")
+	pageID := makePage(t, h, owner)
+
+	c := dialCollab(t, h, owner, pageID)
+	writeClientMessage(t, c, realtime.ClientMessage{Type: realtime.MsgTypeJoin})
+	is.Equal(realtime.MsgTypeJoined, readServerMessage(t, c).Type)
+	is.Equal(realtime.MsgTypePresenceList, readServerMessage(t, c).Type)
+
+	// Immediately send 4 more joins — bucket is empty, all must be
+	// rejected with rate_limited (not already_joined).
+	for i := 0; i < 4; i++ {
+		writeClientMessage(t, c, realtime.ClientMessage{Type: realtime.MsgTypeJoin})
+	}
+	sawRateLimited := false
+	for i := 0; i < 4; i++ {
+		got := readServerMessage(t, c)
+		if got.Type == realtime.MsgTypeError && got.Code == realtime.ErrCodeRateLimited {
+			sawRateLimited = true
+			break
+		}
+	}
+	is.True(sawRateLimited, "repeated join frames must be rate-limited before reaching handleJoin")
+}
+
+func TestE2E_Collaboration_ReauthKicksOnRoleChange(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+	must := require.New(t)
+
+	// Speed up reauth so the kick fires within the test timeout.
+	h.hub.SetReauthInterval(50 * time.Millisecond)
+
+	owner := signupSession(t, h, "owner-reauth@example.com")
+	member := signupSession(t, h, "member-reauth@example.com")
+	verifyEmail(t, h, "owner-reauth@example.com")
+	verifyEmail(t, h, "member-reauth@example.com")
+
+	// Add member as editor via the standard invite + DB-known-hash trick.
+	resp, _ := h.do(t, owner.client, http.MethodPost, "/v1/teams/"+owner.teamID+"/members",
+		map[string]any{"email": "member-reauth@example.com", "role": "editor"}, owner.withCSRF())
+	must.Equal(http.StatusAccepted, resp.StatusCode)
+	var inviteID string
+	must.NoError(h.pool.QueryRow(context.Background(),
+		`SELECT id::text FROM team_invites WHERE team_id = $1 AND email = $2`,
+		owner.teamID, "member-reauth@example.com").Scan(&inviteID))
+	known := "raw-reauth-token-value-with-enough-entropy-XYZ"
+	_, err := h.pool.Exec(context.Background(),
+		`UPDATE team_invites SET token_hash = $1 WHERE id = $2`, hashOf(t, known), inviteID)
+	must.NoError(err)
+	resp, _ = h.do(t, member.client, http.MethodPost, "/v1/invites/accept",
+		map[string]any{"token": known}, member.withCSRF())
+	must.Equal(http.StatusOK, resp.StatusCode)
+
+	pageID := makePage(t, h, owner)
+	c := dialCollab(t, h, member, pageID)
+	joinSucceeds(t, c)
+
+	// Demote member to viewer directly in the DB. The next reauth tick
+	// must observe the new role and kick the connection.
+	_, err = h.pool.Exec(context.Background(),
+		`UPDATE team_members SET role = 'viewer', updated_at = now()
+		 WHERE team_id = $1 AND user_id = $2`, owner.teamID, member.userID)
+	must.NoError(err)
+
+	// Within a few ticks, the server should deliver a kicked frame.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Until(deadline)+time.Second)
+		_, raw, readErr := c.Read(ctx)
+		cancel()
+		if readErr != nil {
+			t.Fatalf("expected kicked frame before connection closed: %v", readErr)
+		}
+		var got realtime.ServerMessage
+		must.NoError(json.Unmarshal(raw, &got))
+		if got.Type == realtime.MsgTypeKicked {
+			is.Equal(realtime.ErrCodeRoleChanged, got.Code)
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("kicked frame did not arrive; last type=%s", got.Type)
+		}
+	}
 }

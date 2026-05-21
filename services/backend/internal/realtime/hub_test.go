@@ -65,8 +65,8 @@ func TestHandleJoinSerializesReplayBeforeLiveUpdates(t *testing.T) {
 	room := newRoom(pageID, nil)
 	editor := testConn("Editor", "owner")
 	joiner := testConn("Joiner", "editor")
-	require.True(t, room.add(editor))
-	require.True(t, room.add(joiner))
+	require.Equal(t, addOK, room.add(editor))
+	require.Equal(t, addOK, room.add(joiner))
 	require.True(t, room.markJoined(editor.id))
 
 	joinDone := make(chan error, 1)
@@ -119,8 +119,8 @@ func TestHandleDisconnectBroadcastsNullAwarenessToPeers(t *testing.T) {
 	room := newRoom(uuid.New(), nil)
 	peer := testConn("Peer", "owner")
 	leaver := testConn("Leaver", "editor")
-	require.True(t, room.add(peer))
-	require.True(t, room.add(leaver))
+	require.Equal(t, addOK, room.add(peer))
+	require.Equal(t, addOK, room.add(leaver))
 	require.True(t, room.markJoined(peer.id))
 	require.True(t, room.markJoined(leaver.id))
 
@@ -141,8 +141,8 @@ func TestHandleAwarenessStoresAndBroadcastsPayload(t *testing.T) {
 	room := newRoom(uuid.New(), nil)
 	sender := testConn("Sender", "owner")
 	peer := testConn("Peer", "editor")
-	require.True(t, room.add(sender))
-	require.True(t, room.add(peer))
+	require.Equal(t, addOK, room.add(sender))
+	require.Equal(t, addOK, room.add(peer))
 	require.True(t, room.markJoined(sender.id))
 	require.True(t, room.markJoined(peer.id))
 
@@ -169,7 +169,7 @@ func TestHandleDocUpdateRejectsInvalidBase64(t *testing.T) {
 
 	room := newRoom(uuid.New(), nil)
 	conn := testConn("Sender", "owner")
-	require.True(t, room.add(conn))
+	require.Equal(t, addOK, room.add(conn))
 	require.True(t, room.markJoined(conn.id))
 
 	hub := &Hub{}
@@ -182,6 +182,78 @@ func TestHandleDocUpdateRejectsInvalidBase64(t *testing.T) {
 	require.Equal(t, MsgTypeError, msg.Type)
 	assert.Equal(t, ErrCodeInvalidMessage, msg.Code)
 	assert.Contains(t, msg.Message, "base64")
+}
+
+// TestRoomAddDistinguishesCapacityFromDuplicate locks in the atomic
+// contract of Room.add: capacity is checked AND the conn is inserted
+// under one mutex acquisition, so concurrent joiners filling the last
+// slot can never sneak through as duplicate-id failures (which would
+// emit StatusInternalError instead of kicked{room_full}).
+func TestRoomAddDistinguishesCapacityFromDuplicate(t *testing.T) {
+	t.Parallel()
+
+	room := newRoom(uuid.New(), nil)
+	room.maxConns = 2
+
+	a := testConn("A", "owner")
+	b := testConn("B", "editor")
+	c := testConn("C", "editor")
+
+	require.Equal(t, addOK, room.add(a))
+	require.Equal(t, addOK, room.add(b))
+	require.Equal(t, addAtCap, room.add(c), "third conn must trip addAtCap, not addDuplicate")
+
+	// Re-adding an existing id returns addDuplicate even when the room
+	// is otherwise full — capacity check is logically distinct from
+	// uniqueness check.
+	require.Equal(t, addAtCap, room.add(a),
+		"capacity rejection beats duplicate rejection when both apply")
+
+	// Free a slot, then re-adding the same id should be addDuplicate.
+	room.remove(b.id)
+	require.Equal(t, addDuplicate, room.add(a))
+}
+
+// TestRoomAddIsAtomicUnderConcurrentJoiners exercises many goroutines
+// racing to add into a small room. The invariants:
+//   - Exactly maxConns goroutines see addOK.
+//   - The rest see addAtCap (never addDuplicate, never a stale "true").
+//   - len(room.conns) equals maxConns at the end.
+func TestRoomAddIsAtomicUnderConcurrentJoiners(t *testing.T) {
+	t.Parallel()
+
+	const cap = 4
+	const attempts = 32
+	room := newRoom(uuid.New(), nil)
+	room.maxConns = cap
+
+	results := make(chan addOutcome, attempts)
+	var wg sync.WaitGroup
+	for i := 0; i < attempts; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			results <- room.add(testConn("X", "editor"))
+		}()
+	}
+	wg.Wait()
+	close(results)
+
+	var ok, atCap, dup int
+	for r := range results {
+		switch r {
+		case addOK:
+			ok++
+		case addAtCap:
+			atCap++
+		case addDuplicate:
+			dup++
+		}
+	}
+	assert.Equal(t, cap, ok, "exactly cap joiners should succeed")
+	assert.Equal(t, attempts-cap, atCap, "the rest must be rejected as room-full")
+	assert.Zero(t, dup, "fresh conn ids must never collide")
+	assert.Equal(t, cap, room.size())
 }
 
 func testConn(displayName, role string) *Conn {

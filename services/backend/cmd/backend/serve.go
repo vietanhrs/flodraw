@@ -6,6 +6,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/samber/do/v2"
 	"github.com/spf13/cobra"
@@ -196,15 +197,27 @@ func registerAuthGraph(injector do.Injector) {
 
 func registerHTTP(injector do.Injector) {
 	do.Provide(injector, func(i do.Injector) (*realtime.Hub, error) {
+		pageSvc := do.MustInvoke[*service.PageService](i)
+		// Periodic reauth: adapt PageService.ResolvePageAccess into the
+		// hub's AuthorizeFunc closure type. The hub kicks connections
+		// whose role changes or whose access is revoked mid-session.
+		authorize := func(ctx context.Context, pageID, userID uuid.UUID) (string, error) {
+			access, err := pageSvc.ResolvePageAccess(ctx, pageID, userID)
+			if err != nil {
+				return "", err
+			}
+			return access.Role, nil
+		}
 		hub := realtime.NewHub(
 			do.MustInvoke[*pgxpool.Pool](i),
 			do.MustInvoke[*repository.PageCollaborationRepo](i),
 			do.MustInvoke[*repository.PageRepo](i),
 			do.MustInvoke[*slog.Logger](i),
+			authorize,
 		)
 		// Page PATCH gates on whether a room is active for the page;
 		// wire the hub into PageService so the 409 fires immediately.
-		do.MustInvoke[*service.PageService](i).SetRealtimeProbe(hub)
+		pageSvc.SetRealtimeProbe(hub)
 		return hub, nil
 	})
 	do.Provide(injector, func(i do.Injector) (*server.Server, error) {

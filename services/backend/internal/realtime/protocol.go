@@ -27,14 +27,18 @@ const (
 	MsgTypeDocAck       = "doc-ack"
 )
 
-// Error codes emitted in MsgTypeError envelopes. Stable so clients can
-// branch on them without parsing the message text.
+// Error codes emitted in MsgTypeError and MsgTypeKicked envelopes. Stable
+// so clients can branch on them without parsing the message text.
 const (
 	ErrCodeInvalidMessage = "invalid_message"
 	ErrCodeNotJoined      = "not_joined"
 	ErrCodeAlreadyJoined  = "already_joined"
 	ErrCodeForbidden      = "forbidden"
 	ErrCodeInternal       = "internal_error"
+	ErrCodeRateLimited    = "rate_limited"
+	ErrCodeRoomFull       = "room_full"
+	ErrCodeUnauthorized   = "unauthorized"
+	ErrCodeRoleChanged    = "role_changed"
 )
 
 // ClientMessage is the union over messages a client may send. Optional
@@ -52,6 +56,16 @@ type ClientMessage struct {
 
 // Presence is one entry of the presence-list and is also the shape used to
 // describe a new joiner in subsequent awareness frames.
+//
+// Trust model:
+//   - UserID and Role are server-authoritative. Receiving clients MUST
+//     treat UserID as the identity source of truth.
+//   - DisplayName and Color come from the client's MsgTypeJoin payload
+//     and are NOT validated for impersonation. They are presentation-
+//     only hints; renderers MUST display them alongside UserID and
+//     SHOULD HTML-escape them at render time (the server is a pure
+//     relay and does not sanitize string fields).
+//   - Awareness is opaque JSON forwarded as-is.
 type Presence struct {
 	ConnectionID string          `json:"connectionId"`
 	UserID       string          `json:"userId"`

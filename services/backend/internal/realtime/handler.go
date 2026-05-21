@@ -12,6 +12,13 @@ import (
 	"github.com/vietanhrs/flodraw/services/backend/internal/repository"
 )
 
+// maxInboundFrameBytes caps any single inbound websocket frame. Yjs
+// updates and awareness payloads are well under this in practice; the
+// limit bounds memory per connection and prevents adversarial large
+// frames. Set explicitly so a library default change cannot silently
+// loosen the limit.
+const maxInboundFrameBytes = 64 * 1024
+
 // Upgrade accepts the websocket connection, enforces the Origin allowlist
 // derived from the configured public app origins, and then hands off to
 // hub.Serve. It is the only public entry point the HTTP layer needs.
@@ -42,6 +49,7 @@ func (h *Hub) Upgrade(
 			slog.Any("error", err))
 		return
 	}
+	ws.SetReadLimit(maxInboundFrameBytes)
 	h.Serve(r.Context(), ws, pageID, user, role)
 }
 

@@ -43,6 +43,11 @@ type noRealtime struct{}
 // IsRoomActive always returns false for noRealtime.
 func (noRealtime) IsRoomActive(uuid.UUID) bool { return false }
 
+// Compile-time check: noRealtime must satisfy RealtimeProbe so a future
+// rename of IsRoomActive fails the build instead of being caught at
+// startup via DI wiring.
+var _ RealtimeProbe = noRealtime{}
+
 // PageAccess is the projection returned by ResolvePageAccess for the
 // realtime upgrade handler: the team role of the caller for this page.
 type PageAccess struct {
@@ -108,16 +113,17 @@ func (s *PageService) SetRealtimeProbe(p RealtimeProbe) {
 
 // ResolvePageAccess loads a page, ensures it is active, and returns the
 // caller's team role. Used by the realtime WebSocket handler to authorize
-// the upgrade and decide whether the connection may produce updates.
-// Viewers receive their role; the realtime layer rejects them so the
-// service stays role-agnostic.
+// the upgrade and decide whether the connection may produce updates, and
+// by the periodic reauth loop to detect access revocation. Viewers receive
+// their role; the realtime layer rejects them so the service stays role-
+// agnostic.
 func (s *PageService) ResolvePageAccess(ctx context.Context, pageID, actorID uuid.UUID) (PageAccess, error) {
 	page, err := s.pages.GetPageByID(ctx, s.pool, pageID)
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			return PageAccess{}, ErrPageNotFound
 		}
-		return PageAccess{}, err
+		return PageAccess{}, fmt.Errorf("load page %s: %w", pageID, err)
 	}
 	if !pageActive(page) {
 		return PageAccess{}, ErrPageNotFound
@@ -337,7 +343,9 @@ func (s *PageService) UpdatePage(ctx context.Context, pageID uuid.UUID, in Updat
 		// Per docs/technical-design.md L140: once a page has an active
 		// CRDT room or persisted CRDT state, direct PATCH pageData must
 		// return 409. Title-only patches still pass through.
-		if s.realtime != nil && s.realtime.IsRoomActive(pageID) {
+		// s.realtime is never nil — the constructor and SetRealtimeProbe
+		// both fall back to noRealtime{}.
+		if s.realtime.IsRoomActive(pageID) {
 			return nil, ErrPageHasCRDTState
 		}
 		if s.collaboration != nil {
