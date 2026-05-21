@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -183,7 +184,7 @@ func (s *Server) handlePublishPage(w http.ResponseWriter, r *http.Request) {
 	var req publishPageRequest
 	if r.ContentLength != 0 {
 		if err := decodeJSON(r, &req); err != nil {
-			if err != io.EOF {
+			if !errors.Is(err, io.EOF) {
 				writeError(w, http.StatusBadRequest, "invalid_input", "malformed JSON")
 				return
 			}
