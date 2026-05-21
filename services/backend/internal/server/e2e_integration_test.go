@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -57,6 +58,7 @@ type harness struct {
 	pool *pgxpool.Pool
 	srv  *httptest.Server
 	cfg  *config.Config
+	hub  *realtime.Hub
 }
 
 func newHarness(t *testing.T) *harness {
@@ -124,7 +126,14 @@ func newHarness(t *testing.T) *harness {
 	authSvc.SetInviteLookup(teamSvc)
 	verifSvc.SetInviteAcceptor(teamSvc)
 
-	hub := realtime.NewHub(pool, collaboration, pages, logger)
+	authorize := func(ctx context.Context, pageID, userID uuid.UUID) (string, error) {
+		access, err := pageSvc.ResolvePageAccess(ctx, pageID, userID)
+		if err != nil {
+			return "", err
+		}
+		return access.Role, nil
+	}
+	hub := realtime.NewHub(pool, collaboration, pages, logger, authorize)
 	pageSvc.SetRealtimeProbe(hub)
 
 	srv := server.New(cfg, logger, authSvc, verifSvc, userSvc, categorySvc, templateSvc, pageSvc, folderSvc, teamSvc, hub)
@@ -134,7 +143,7 @@ func newHarness(t *testing.T) *harness {
 	ts := httptest.NewServer(mux)
 	t.Cleanup(ts.Close)
 
-	return &harness{pool: pool, srv: ts, cfg: cfg}
+	return &harness{pool: pool, srv: ts, cfg: cfg, hub: hub}
 }
 
 func (h *harness) client(t *testing.T) *http.Client {

@@ -153,6 +153,12 @@ func (c *Config) validate() error {
 	if c.HTTP.Addr == "" {
 		return fmt.Errorf("http.addr is required")
 	}
+	if strings.TrimSpace(c.HTTP.PublicOrigin) == "" {
+		// Required by the WebSocket Origin allowlist: an empty value
+		// would make originPatterns return nil, which fail-closes for
+		// browsers (good) but fail-opens for non-browser clients (bad).
+		return fmt.Errorf("http.public-origin is required")
+	}
 	if c.Database.DSN == "" {
 		return fmt.Errorf("database.dsn is required")
 	}
