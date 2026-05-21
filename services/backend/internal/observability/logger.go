@@ -24,13 +24,21 @@ func NewLogger(cfg *config.Config) (*slog.Logger, error) {
 
 	opts := &slog.HandlerOptions{Level: level}
 
-	var handler slog.Handler
+	var base slog.Handler
 	switch strings.ToLower(cfg.Log.Format) {
 	case "text":
-		handler = slog.NewTextHandler(os.Stderr, opts)
+		base = slog.NewTextHandler(os.Stderr, opts)
 	default:
-		handler = slog.NewJSONHandler(os.Stderr, opts)
+		base = slog.NewJSONHandler(os.Stderr, opts)
 	}
+
+	// Wrap in a ContextHandler so every *slog.Logger in the process —
+	// including the per-service loggers injected at startup — surfaces
+	// request-scoped attrs (request_id, trace_id, user_id, …) attached
+	// to ctx by the HTTP middleware. Without this wrap, calls like
+	// s.logger.InfoContext(ctx, …) would silently drop those attrs
+	// because the stock JSON/text handlers ignore the ctx argument.
+	handler := NewContextHandler(base)
 
 	logger := slog.New(handler).With(
 		slog.String("service", "flodraw-backend"),

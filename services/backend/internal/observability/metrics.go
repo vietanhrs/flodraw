@@ -12,6 +12,11 @@ import (
 // Metrics holds the Prometheus collectors used across the backend. A single
 // instance is built at startup and threaded through DI; tests can build
 // their own with a fresh registry to avoid duplicate-registration panics.
+//
+// Note: the realtime room/connection gauges are NOT stored as standalone
+// collectors on this struct — they are emitted lazily by the collector
+// installed via RegisterRealtimeStats. Having both standalone gauges AND
+// a wrapping collector caused a duplicate-Desc registration panic at boot.
 type Metrics struct {
 	Registry *prometheus.Registry
 
@@ -23,17 +28,11 @@ type Metrics struct {
 	// durations in seconds, labelled the same way.
 	HTTPRequestDurationSeconds *prometheus.HistogramVec
 
-	// RealtimeRooms is a gauge of currently active collaboration rooms.
-	// Sampled lazily by a custom collector — see RegisterRealtimeStats.
-	RealtimeRooms prometheus.Gauge
-
-	// RealtimeConnections is a gauge of currently open collaboration
-	// websocket connections across all rooms.
-	RealtimeConnections prometheus.Gauge
-
 	// RealtimeFramesTotal counts inbound websocket frames, labelled by
 	// message type (join / awareness / doc-update / leave / unknown /
-	// invalid).
+	// invalid). Counted before the per-connection rate limiter so the
+	// metric reflects what the hub actually parses, including frames
+	// that the limiter subsequently drops.
 	RealtimeFramesTotal *prometheus.CounterVec
 }
 
@@ -55,25 +54,15 @@ func NewMetrics() *Metrics {
 			Help:    "Inbound HTTP request latency in seconds.",
 			Buckets: prometheus.DefBuckets,
 		}, []string{"method", "route", "status"}),
-		RealtimeRooms: prometheus.NewGauge(prometheus.GaugeOpts{
-			Name: "flodraw_realtime_rooms",
-			Help: "Number of active collaboration rooms.",
-		}),
-		RealtimeConnections: prometheus.NewGauge(prometheus.GaugeOpts{
-			Name: "flodraw_realtime_connections",
-			Help: "Number of active collaboration websocket connections across all rooms.",
-		}),
 		RealtimeFramesTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "flodraw_realtime_frames_total",
-			Help: "Inbound websocket frames received by the realtime hub, partitioned by client message type.",
+			Help: "Inbound websocket frames parsed by the realtime hub, partitioned by client message type. Counted before the rate limiter, so rate-limited frames are still included.",
 		}, []string{"type"}),
 	}
 
 	reg.MustRegister(
 		m.HTTPRequestsTotal,
 		m.HTTPRequestDurationSeconds,
-		m.RealtimeRooms,
-		m.RealtimeConnections,
 		m.RealtimeFramesTotal,
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
@@ -111,20 +100,16 @@ func (m *Metrics) RegisterPGXPool(pool *pgxpool.Pool) prometheus.Collector {
 // (rooms, connections). It is called on every scrape.
 type RealtimeStatsFunc func() (rooms int, connections int)
 
-// RegisterRealtimeStats wires a callback that samples the realtime hub on
-// every scrape and updates the RealtimeRooms / RealtimeConnections gauges.
-// The hub is the single source of truth for these counts; we do not try
-// to keep the gauges in sync via incr/decr because the read-modify-write
-// would race the hub's own locks.
+// RegisterRealtimeStats wires a custom collector that samples the realtime
+// hub on every scrape and emits the room / connection counts as const
+// gauge metrics. The hub is the single source of truth; this collector
+// owns the *prometheus.Desc values, so there are no standalone gauges
+// that could collide with it at registration time.
 func (m *Metrics) RegisterRealtimeStats(snapshot RealtimeStatsFunc) {
 	if snapshot == nil {
 		return
 	}
-	m.Registry.MustRegister(&realtimeStatsCollector{
-		snapshot:    snapshot,
-		rooms:       m.RealtimeRooms,
-		connections: m.RealtimeConnections,
-	})
+	m.Registry.MustRegister(newRealtimeStatsCollector(snapshot))
 }
 
 // pgxPoolCollector implements prometheus.Collector and pulls a fresh
@@ -206,25 +191,39 @@ func (c *pgxPoolCollector) Collect(ch chan<- prometheus.Metric) {
 	counter(c.acquireWaitNS, float64(s.AcquireDuration().Nanoseconds()))
 }
 
-// realtimeStatsCollector samples the hub on every scrape and stamps the
-// gauges before they are emitted. Implementing Collector (rather than
-// updating the gauges on a ticker) means the scrape always sees a fresh
-// reading and there is no background goroutine to manage.
+// realtimeStatsCollector samples the hub on every scrape and emits const
+// gauges. The Desc values are owned here (not shared with any standalone
+// Gauge collector) so registering this on a registry that already has
+// the other observability metrics cannot trigger a duplicate-Desc panic.
 type realtimeStatsCollector struct {
-	snapshot    RealtimeStatsFunc
-	rooms       prometheus.Gauge
-	connections prometheus.Gauge
+	snapshot  RealtimeStatsFunc
+	roomsDesc *prometheus.Desc
+	connsDesc *prometheus.Desc
+}
+
+func newRealtimeStatsCollector(snapshot RealtimeStatsFunc) *realtimeStatsCollector {
+	return &realtimeStatsCollector{
+		snapshot: snapshot,
+		roomsDesc: prometheus.NewDesc(
+			"flodraw_realtime_rooms",
+			"Number of active collaboration rooms.",
+			nil, nil,
+		),
+		connsDesc: prometheus.NewDesc(
+			"flodraw_realtime_connections",
+			"Number of active collaboration websocket connections across all rooms.",
+			nil, nil,
+		),
+	}
 }
 
 func (c *realtimeStatsCollector) Describe(ch chan<- *prometheus.Desc) {
-	c.rooms.Describe(ch)
-	c.connections.Describe(ch)
+	ch <- c.roomsDesc
+	ch <- c.connsDesc
 }
 
 func (c *realtimeStatsCollector) Collect(ch chan<- prometheus.Metric) {
 	rooms, conns := c.snapshot()
-	c.rooms.Set(float64(rooms))
-	c.connections.Set(float64(conns))
-	c.rooms.Collect(ch)
-	c.connections.Collect(ch)
+	ch <- prometheus.MustNewConstMetric(c.roomsDesc, prometheus.GaugeValue, float64(rooms))
+	ch <- prometheus.MustNewConstMetric(c.connsDesc, prometheus.GaugeValue, float64(conns))
 }
