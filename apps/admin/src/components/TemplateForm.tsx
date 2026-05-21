@@ -12,12 +12,12 @@ import type { FormEvent } from 'react'
 import { useMemo, useState } from 'react'
 
 import { PageDataRenderer, PreviewFrame } from '@flodraw/ui'
-import type { Category, Template } from '../services/adminCatalog'
+import type { Category, Template } from '@src/services/adminCatalog'
 import {
   buildTemplatePayload,
   templateValuesFrom,
   type TemplateFormValues,
-} from './formUtils'
+} from '@src/components/formUtils'
 
 interface TemplateFormProps {
   template?: Template | null

@@ -6,7 +6,7 @@ import {
   categoryValuesFrom,
   normalizeSlug,
   templateValuesFrom,
-} from './formUtils'
+} from '@src/components/formUtils'
 
 describe('formUtils', () => {
   it('normalizes slugs for backend payloads', () => {

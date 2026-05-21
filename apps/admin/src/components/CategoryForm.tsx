@@ -2,12 +2,12 @@ import { Button, Modal, Stack, Switch, TextInput } from '@flodesk/grain'
 import type { FormEvent } from 'react'
 import { useState } from 'react'
 
-import type { Category } from '../services/adminCatalog'
+import type { Category } from '@src/services/adminCatalog'
 import {
   buildCategoryPayload,
   categoryValuesFrom,
   type CategoryFormValues,
-} from './formUtils'
+} from '@src/components/formUtils'
 
 interface CategoryFormProps {
   category?: Category | null

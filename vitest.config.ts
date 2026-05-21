@@ -2,6 +2,34 @@ import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { fileURLToPath, URL } from 'node:url'
 
+const appScopedAlias = () => ({
+  name: 'app-scoped-alias',
+  enforce: 'pre' as const,
+  async resolveId(source: string, importer?: string) {
+    const alias =
+      source === '@src' || source.startsWith('@src/')
+        ? '@src'
+        : source === '@test' || source.startsWith('@test/')
+          ? '@test'
+          : null
+
+    if (!alias) return null
+
+    const normalizedImporter = importer?.replaceAll('\\', '/') ?? ''
+    const appName = normalizedImporter.includes('/apps/admin/') ? 'admin' : 'web'
+    const targetDir = alias === '@src' ? 'src' : 'test'
+    const suffix = source.slice(alias.length).replace(/^\//, '')
+    const targetPath = fileURLToPath(
+      new URL(
+        `./apps/${appName}/${targetDir}${suffix ? `/${suffix}` : ''}`,
+        import.meta.url,
+      ),
+    )
+
+    return this.resolve(targetPath, importer, { skipSelf: true })
+  },
+})
+
 const reactPath = fileURLToPath(
   new URL('./node_modules/.bun/react@19.2.6/node_modules/react', import.meta.url),
 )
@@ -13,7 +41,7 @@ const reactDomPath = fileURLToPath(
 )
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [appScopedAlias(), react()],
   resolve: {
     alias: [
       {
@@ -37,18 +65,6 @@ export default defineConfig({
           new URL('./packages/contracts/src/index.ts', import.meta.url),
         ),
       },
-      {
-        find: '@src',
-        replacement: fileURLToPath(
-          new URL('./apps/web/src', import.meta.url),
-        ),
-      },
-      {
-        find: '@test',
-        replacement: fileURLToPath(
-          new URL('./apps/web/test', import.meta.url),
-        ),
-      },
       { find: /^react$/, replacement: reactPath },
       { find: /^react\/(.*)$/, replacement: `${reactPath}/$1.js` },
       { find: /^react-dom$/, replacement: reactDomPath },
@@ -58,7 +74,7 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
-    setupFiles: ['./apps/admin/src/test/setup.ts', './apps/web/test/setup.ts'],
+    setupFiles: ['./apps/admin/test/setup.ts', './apps/web/test/setup.ts'],
     globals: true,
     deps: {
       optimizer: {
@@ -88,7 +104,7 @@ export default defineConfig({
       ],
       exclude: [
         '**/*.test.{ts,tsx}',
-        'apps/admin/src/test/**',
+        'apps/admin/test/**',
         'apps/web/test/**',
       ],
       thresholds: {

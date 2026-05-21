@@ -16,12 +16,12 @@ import {
   useSession,
   useSessionStore,
 } from '@flodraw/contracts'
-import { CategoriesPage } from './CategoriesPage'
-import { TemplatesPage } from './TemplatesPage'
+import { CategoriesPage } from '@src/pages/CategoriesPage'
+import { TemplatesPage } from '@src/pages/TemplatesPage'
 import {
   useAdminCategories,
   useAdminTemplates,
-} from '../hooks/useAdminCatalog'
+} from '@src/hooks/useAdminCatalog'
 
 type AdminSection = 'templates' | 'categories'
 
