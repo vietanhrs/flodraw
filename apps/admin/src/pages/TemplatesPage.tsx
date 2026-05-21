@@ -18,14 +18,14 @@ import {
   LoadingState,
   TemplatePreviewCard,
 } from '@flodraw/ui'
-import { useAdminCatalogMutations } from '../hooks/useAdminCatalog'
+import { useAdminCatalogMutations } from '@src/hooks/useAdminCatalog'
 import type {
   Category,
   Template,
   UpsertTemplatePayload,
-} from '../services/adminCatalog'
-import { StatusPill } from '../components/StatusPill'
-import { TemplateForm } from '../components/TemplateForm'
+} from '@src/services/adminCatalog'
+import { StatusPill } from '@src/components/StatusPill'
+import { TemplateForm } from '@src/components/TemplateForm'
 
 interface TemplatesPageProps {
   categories?: Category[]

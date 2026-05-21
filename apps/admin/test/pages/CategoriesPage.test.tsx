@@ -4,13 +4,13 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import { AppProviders } from '@flodraw/ui'
-import { CategoriesPage } from './CategoriesPage'
-import type { Category } from '../services/adminCatalog'
+import { CategoriesPage } from '@src/pages/CategoriesPage'
+import type { Category } from '@src/services/adminCatalog'
 
 const saveCategory = vi.fn(async () => undefined)
 const deactivateCategory = vi.fn(async () => undefined)
 
-vi.mock('../hooks/useAdminCatalog', () => ({
+vi.mock('@src/hooks/useAdminCatalog', () => ({
   useAdminCatalogMutations: () => ({
     saveCategory,
     deactivateCategory,

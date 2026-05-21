@@ -10,10 +10,10 @@ import {
 import { useMemo, useState } from 'react'
 
 import { DestructiveActionDialog, EmptyState, ErrorState, LoadingState } from '@flodraw/ui'
-import { useAdminCatalogMutations } from '../hooks/useAdminCatalog'
-import type { Category, UpsertCategoryPayload } from '../services/adminCatalog'
-import { StatusPill } from '../components/StatusPill'
-import { CategoryForm } from '../components/CategoryForm'
+import { useAdminCatalogMutations } from '@src/hooks/useAdminCatalog'
+import type { Category, UpsertCategoryPayload } from '@src/services/adminCatalog'
+import { StatusPill } from '@src/components/StatusPill'
+import { CategoryForm } from '@src/components/CategoryForm'
 
 interface CategoriesPageProps {
   categories?: Category[]

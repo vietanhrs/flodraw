@@ -3,8 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import { AppProviders } from '@flodraw/ui'
-import { TemplateForm } from './TemplateForm'
-import type { Category } from '../services/adminCatalog'
+import { TemplateForm } from '@src/components/TemplateForm'
+import type { Category } from '@src/services/adminCatalog'
 
 const categories: Category[] = [
   {

@@ -1,7 +1,7 @@
 import { AppProviders, ErrorBoundary } from '@flodraw/ui'
 
-import { AdminDashboard } from './pages/AdminDashboard'
-import './styles/admin.css'
+import { AdminDashboard } from '@src/pages/AdminDashboard'
+import '@src/styles/admin.css'
 
 function App() {
   return (

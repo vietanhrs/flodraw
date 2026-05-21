@@ -2,7 +2,16 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
-    "types": ["vite/client"]
+    "baseUrl": ".",
+    "types": ["vite/client", "vitest/globals"],
+    "paths": {
+      "@src/*": ["./src/*"],
+      "@test/*": ["./test/*"],
+      "@flodraw/ui": ["../../packages/ui/src/index.ts"],
+      "@flodraw/ui/*": ["../../packages/ui/src/*"],
+      "@flodraw/contracts": ["../../packages/contracts/src/index.ts"],
+      "@flodraw/contracts/*": ["../../packages/contracts/src/*"]
+    }
   },
-  "include": ["src", "../../packages/ui/src", "../../packages/contracts/src"]
+  "include": ["src"]
 }
