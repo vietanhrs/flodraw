@@ -1,7 +1,10 @@
 package server
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strconv"
 
@@ -167,7 +170,10 @@ func (s *Server) handleDuplicatePage(w http.ResponseWriter, r *http.Request) {
 }
 
 type publishPageRequest struct {
-	Slug *string `json:"slug,omitempty"`
+	Slug                *string         `json:"slug,omitempty"`
+	PageData            json.RawMessage `json:"pageData,omitempty"`
+	PreviewHTML         *string         `json:"previewHtml,omitempty"`
+	CollaborationUpdate string          `json:"collaborationUpdate,omitempty"`
 }
 
 func (s *Server) handlePublishPage(w http.ResponseWriter, r *http.Request) {
@@ -176,14 +182,30 @@ func (s *Server) handlePublishPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req publishPageRequest
-	if r.ContentLength > 0 {
+	if r.ContentLength != 0 {
 		if err := decodeJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_input", "malformed JSON")
-			return
+			if !errors.Is(err, io.EOF) {
+				writeError(w, http.StatusBadRequest, "invalid_input", "malformed JSON")
+				return
+			}
 		}
 	}
+	var collaborationUpdate []byte
+	if req.CollaborationUpdate != "" {
+		decoded, err := base64.StdEncoding.DecodeString(req.CollaborationUpdate)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_input", "invalid collaborationUpdate")
+			return
+		}
+		collaborationUpdate = decoded
+	}
 	actor, _ := userFromContext(r.Context())
-	page, err := s.pageService.PublishPage(r.Context(), id, req.Slug, actor.ID)
+	page, err := s.pageService.PublishPage(r.Context(), id, service.PublishPageInput{
+		Slug:                req.Slug,
+		PageData:            req.PageData,
+		PreviewHTML:         req.PreviewHTML,
+		CollaborationUpdate: collaborationUpdate,
+	}, actor.ID)
 	if err != nil {
 		writeServiceError(w, s.logger, err)
 		return

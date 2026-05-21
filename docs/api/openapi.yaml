@@ -466,10 +466,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                slug:
-                  type: string
+              $ref: '#/components/schemas/PublishPageRequest'
       responses:
         '200':
           description: Published page
@@ -1522,6 +1519,21 @@ components:
           $ref: '#/components/schemas/PageData'
         pageDataVersion:
           type: integer
+    PublishPageRequest:
+      type: object
+      additionalProperties: false
+      description: Optional slug plus the latest editor projection. Realtime editors must include pageData and a base64 Yjs collaborationUpdate together so publish appends the CRDT state and records the public snapshot in the same transaction instead of racing websocket projection. Omitting previewHtml with pageData clears any previous rendered HTML so clients render from pageData instead of stale HTML.
+      properties:
+        slug:
+          type: string
+        pageData:
+          $ref: '#/components/schemas/PageData'
+        previewHtml:
+          type: string
+        collaborationUpdate:
+          type: string
+          format: byte
+          description: Base64-encoded Yjs update for the same editor snapshot. Required when pageData is present.
     CreateFolderRequest:
       type: object
       required: [teamId, name]

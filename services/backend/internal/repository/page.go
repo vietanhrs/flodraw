@@ -254,6 +254,30 @@ RETURNING ` + pageColumns
 	return p, nil
 }
 
+// ProjectPageSnapshot stores the canonical page_data projection produced by
+// realtime collaboration or publish after the matching CRDT update has been
+// appended. previewHTML is assigned directly so a client that omits it clears
+// old rendered HTML and lets public rendering fall back to page_data.
+func (r *PageRepo) ProjectPageSnapshot(ctx context.Context, q Querier, id uuid.UUID, updatedBy uuid.UUID, pageData json.RawMessage, previewHTML *string) (Page, error) {
+	const sql = `
+UPDATE pages
+SET page_data = $2,
+    page_data_version = page_data_version + 1,
+    preview_html = $3,
+    updated_by = $4,
+    updated_at = now()
+WHERE id = $1 AND deleted_at IS NULL`
+	row := q.QueryRow(ctx, sql+` RETURNING `+pageColumns, id, pageData, previewHTML, updatedBy)
+	p, err := scanPage(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Page{}, ErrNotFound
+	}
+	if err != nil {
+		return Page{}, fmt.Errorf("project page snapshot: %w", err)
+	}
+	return p, nil
+}
+
 // SoftDeletePage sets deleted_at on the page; no row removal.
 func (r *PageRepo) SoftDeletePage(ctx context.Context, q Querier, id uuid.UUID) error {
 	tag, err := q.Exec(ctx, `UPDATE pages SET deleted_at = now(), updated_at = now() WHERE id = $1 AND deleted_at IS NULL`, id)
