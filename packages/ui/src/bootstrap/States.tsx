@@ -23,9 +23,11 @@ export const EmptyState = ({
       <h2 className="fd-state__title">{title}</h2>
       {body ? <p className="fd-state__body">{body}</p> : null}
       {actionLabel && onAction ? (
-        <Button variant="accent" size="m" onClick={onAction}>
-          {actionLabel}
-        </Button>
+        <div className="fd-state__action">
+          <Button variant="accent" size="m" onClick={onAction}>
+            {actionLabel}
+          </Button>
+        </div>
       ) : null}
     </div>
   </section>

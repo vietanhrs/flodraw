@@ -1,5 +1,4 @@
 import { Stack, Text } from "@flodesk/grain";
-import { FlodeskLogo } from "@flodraw/ui";
 import { Link } from "react-router-dom";
 
 import type { Category } from "@src/types/api";
@@ -18,8 +17,6 @@ export const Sidebar = ({
 }: SidebarProps) => {
   return (
     <aside aria-label="Template categories" className="tpl-sidebar">
-      <FlodeskLogo to="/pages" />
-
       <Stack gap="xl" className="tpl-sidebar__inner">
         <Text
           tag="h2"

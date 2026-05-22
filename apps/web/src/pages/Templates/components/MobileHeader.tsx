@@ -1,5 +1,4 @@
-import { Box, Select, Stack, Text } from "@flodesk/grain";
-import { FlodeskLogo } from "@flodraw/ui";
+import { Select, Stack, Text } from "@flodesk/grain";
 import { useNavigate } from "react-router-dom";
 
 import type { Category } from "@src/types/api";
@@ -31,9 +30,6 @@ export const MobileHeader = ({
   return (
     <>
       <Stack gap="l" className="tpl-mobile">
-        <Box alignSelf="start" paddingBottom="xl">
-          <FlodeskLogo to="/pages" />
-        </Box>
         <Text tag="h2" size="xxl" weight="medium" color="shade13">
           What's your goal?
         </Text>

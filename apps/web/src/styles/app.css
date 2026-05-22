@@ -73,7 +73,6 @@
 
 .pages-sidebar__heading,
 .pages-toolbar,
-.pages-search,
 .page-card__body,
 .page-card__actions,
 .team-invite-row,
@@ -137,7 +136,6 @@
 .pages-tabs,
 .pages-controls,
 .pages-control-button,
-.pages-view-toggle,
 .pages-pagination,
 .page-card__tools,
 .page-card__body,
@@ -193,26 +191,8 @@
   font-weight: 500;
 }
 
-.pages-control-button:hover,
-.pages-view-toggle button:hover,
-.pages-view-toggle button.active {
+.pages-control-button:hover {
   background: #eeebe4;
-}
-
-.pages-view-toggle {
-  gap: 2px;
-}
-
-.pages-view-toggle button {
-  width: 36px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--grn-color-shade13);
-  cursor: pointer;
 }
 
 .pages-new-button {
@@ -220,13 +200,6 @@
   border-radius: 4px !important;
   background: #242424 !important;
   color: #ffffff !important;
-}
-
-.pages-search {
-  max-width: 560px;
-  display: flex;
-  gap: 8px;
-  margin: -28px 0 36px auto;
 }
 
 .pages-grid,
