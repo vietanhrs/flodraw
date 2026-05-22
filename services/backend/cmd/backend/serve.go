@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os/signal"
 	"syscall"
@@ -51,6 +52,15 @@ func runServe(parentCtx context.Context) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
+	}
+
+	// Fail loudly at startup if the configured public-origin list
+	// has any entry that doesn't parse to a strict
+	// (http|https)://host[:port] form. The realtime websocket
+	// upgrader matches against the same list, and a typo like
+	// "*.foo.com" used to slip through as a wildcard.
+	if err := realtime.ValidatePublicOrigins(cfg.HTTP.PublicOrigin); err != nil {
+		return fmt.Errorf("http.public-origin: %w", err)
 	}
 
 	ctx, stop := signal.NotifyContext(parentCtx, syscall.SIGINT, syscall.SIGTERM)
@@ -122,7 +132,7 @@ func runServe(parentCtx context.Context) error {
 func registerAuthGraph(injector do.Injector) {
 	do.Provide(injector, func(i do.Injector) (*auth.CSRF, error) {
 		cfg := do.MustInvoke[*config.Config](i)
-		return auth.NewCSRF(cfg.Auth.CSRFSecret), nil
+		return auth.NewCSRF(cfg.Auth.CSRFSecret, cfg.Auth.CSRFTokenTTL), nil
 	})
 	do.Provide(injector, func(_ do.Injector) (*repository.UserRepo, error) { return repository.NewUserRepo(), nil })
 	do.Provide(injector, func(_ do.Injector) (*repository.UserIdentityRepo, error) {

@@ -94,8 +94,8 @@ func (s *Server) handleAdminListTemplates(w http.ResponseWriter, r *http.Request
 
 func (s *Server) handleAdminCreateTemplate(w http.ResponseWriter, r *http.Request) {
 	var req upsertTemplateRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_input", "malformed JSON")
+	if err := decodeJSONLimited(r, &req, bodyCapLarge); err != nil {
+		writeDecodeError(w, err)
 		return
 	}
 	actor, _ := userFromContext(r.Context())
@@ -113,8 +113,8 @@ func (s *Server) handleAdminUpdateTemplate(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var req upsertTemplateRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_input", "malformed JSON")
+	if err := decodeJSONLimited(r, &req, bodyCapLarge); err != nil {
+		writeDecodeError(w, err)
 		return
 	}
 	actor, _ := userFromContext(r.Context())

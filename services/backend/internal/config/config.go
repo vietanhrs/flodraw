@@ -51,15 +51,18 @@ type DatabaseConfig struct {
 // the CSRF signing secret. The CSRF secret is required at startup; sessions
 // will not function without it.
 type AuthConfig struct {
-	CSRFSecret       string            `mapstructure:"csrf-secret"`
-	SessionTTL       time.Duration     `mapstructure:"session-ttl"`
-	VerificationTTL  time.Duration     `mapstructure:"verification-ttl"`
-	InviteTTL        time.Duration     `mapstructure:"invite-ttl"`
-	PasswordMinLen   int               `mapstructure:"password-min-len"`
-	Cookie           CookieConfig      `mapstructure:"cookie"`
-	Google           GoogleOAuthConfig `mapstructure:"google"`
-	PersonalTeamName string            `mapstructure:"personal-team-name"`
-	Argon2           Argon2Config      `mapstructure:"argon2"`
+	CSRFSecret       string             `mapstructure:"csrf-secret"`
+	CSRFTokenTTL     time.Duration      `mapstructure:"csrf-token-ttl"`
+	SessionTTL       time.Duration      `mapstructure:"session-ttl"`
+	VerificationTTL  time.Duration      `mapstructure:"verification-ttl"`
+	InviteTTL        time.Duration      `mapstructure:"invite-ttl"`
+	PasswordMinLen   int                `mapstructure:"password-min-len"`
+	Cookie           CookieConfig       `mapstructure:"cookie"`
+	Google           GoogleOAuthConfig  `mapstructure:"google"`
+	PersonalTeamName string             `mapstructure:"personal-team-name"`
+	Argon2           Argon2Config       `mapstructure:"argon2"`
+	RateLimit        RateLimitConfig    `mapstructure:"rate-limit"`
+	TrustedProxies   TrustedProxyConfig `mapstructure:"trusted-proxies"`
 }
 
 // GoogleOAuthConfig configures the Google OAuth code flow. ClientID,
@@ -79,14 +82,53 @@ func (c GoogleOAuthConfig) Enabled() bool {
 		strings.TrimSpace(c.RedirectURL) != ""
 }
 
+// RateLimitConfig caps how often a single client IP can hit the auth
+// endpoints. Burst is the bucket capacity; PerMinute is the steady-state
+// refill rate. Two separate buckets so the cheap CSRF-protected
+// verification path can have a tighter cap than the expensive
+// argon2-running login/signup path.
+//
+// LoginPerMinute applies to /v1/auth/login, /v1/auth/signup, the
+// Google OAuth start/callback pair, and /v1/auth/email/verification/confirm
+// (all DB-touching or argon2-running). VerificationPerMinute applies to
+// /v1/auth/email/verification (mailer-spam).
+//
+// 0 in any field disables that limiter (useful in tests).
+type RateLimitConfig struct {
+	LoginPerMinute        int `mapstructure:"login-per-minute"`
+	LoginBurst            int `mapstructure:"login-burst"`
+	VerificationPerMinute int `mapstructure:"verification-per-minute"`
+	VerificationBurst     int `mapstructure:"verification-burst"`
+}
+
+// TrustedProxyConfig controls which X-Forwarded-For / X-Real-IP headers
+// the rate limiter and the request-IP middleware honor. If Enabled is
+// false (the default), the client IP is always derived from
+// net.RemoteAddr — never from a forwarded header. This is the safe
+// default because an attacker can otherwise spoof an arbitrary IP via
+// X-Forwarded-For and trivially defeat the per-IP rate limit.
+//
+// When the backend is behind a trusted reverse proxy (nginx, an L7 load
+// balancer, etc.), set Enabled=true so the leftmost untrusted entry in
+// X-Forwarded-For is honored.
+type TrustedProxyConfig struct {
+	Enabled bool `mapstructure:"enabled"`
+}
+
 // CookieConfig configures the session cookie. SameSite accepts "lax",
 // "strict", or "none". For cross-site deployments use "none" with Secure=true.
+//
+// AllowInsecure must be explicitly set to true to permit Secure=false (HTTP-
+// only deployments). Without it, a misconfigured production deploy that
+// sets FLODRAW_AUTH_COOKIE_SECURE=false would silently ship session
+// cookies over HTTP. config.validate fails startup in that case.
 type CookieConfig struct {
-	Name     string `mapstructure:"name"`
-	Domain   string `mapstructure:"domain"`
-	Path     string `mapstructure:"path"`
-	Secure   bool   `mapstructure:"secure"`
-	SameSite string `mapstructure:"same-site"`
+	Name          string `mapstructure:"name"`
+	Domain        string `mapstructure:"domain"`
+	Path          string `mapstructure:"path"`
+	Secure        bool   `mapstructure:"secure"`
+	SameSite      string `mapstructure:"same-site"`
+	AllowInsecure bool   `mapstructure:"allow-insecure"`
 }
 
 // Argon2Config exposes argon2id parameters so they can be tuned per
@@ -151,6 +193,7 @@ func setDefaults() {
 	viper.SetDefault("database.health-check-ping", 1*time.Minute)
 
 	viper.SetDefault("auth.session-ttl", 30*24*time.Hour)
+	viper.SetDefault("auth.csrf-token-ttl", 24*time.Hour)
 	viper.SetDefault("auth.verification-ttl", 24*time.Hour)
 	viper.SetDefault("auth.invite-ttl", 7*24*time.Hour)
 	viper.SetDefault("auth.password-min-len", 8)
@@ -164,6 +207,15 @@ func setDefaults() {
 	viper.SetDefault("auth.cookie.path", "/")
 	viper.SetDefault("auth.cookie.secure", true)
 	viper.SetDefault("auth.cookie.same-site", "lax")
+	viper.SetDefault("auth.cookie.allow-insecure", false)
+	// Rate limits per-IP. Login is expensive (argon2id ≈ 50ms each);
+	// 10/min keeps a brute-force attacker bounded while not affecting
+	// real users. Email verification is cheap but spammable.
+	viper.SetDefault("auth.rate-limit.login-per-minute", 10)
+	viper.SetDefault("auth.rate-limit.login-burst", 5)
+	viper.SetDefault("auth.rate-limit.verification-per-minute", 5)
+	viper.SetDefault("auth.rate-limit.verification-burst", 3)
+	viper.SetDefault("auth.trusted-proxies.enabled", false)
 	viper.SetDefault("auth.argon2.memory-kib", uint32(64*1024))
 	viper.SetDefault("auth.argon2.iterations", uint32(3))
 	viper.SetDefault("auth.argon2.parallelism", uint8(4))
@@ -224,10 +276,33 @@ func (c *Config) validate() error {
 	if c.Auth.Argon2.HashConcurrency < 1 {
 		return fmt.Errorf("auth.argon2.hash-concurrency must be >= 1")
 	}
-	switch strings.ToLower(c.Auth.Cookie.SameSite) {
+	if c.Auth.CSRFTokenTTL <= 0 {
+		return fmt.Errorf("auth.csrf-token-ttl must be positive")
+	}
+	sameSite := strings.ToLower(c.Auth.Cookie.SameSite)
+	switch sameSite {
 	case "lax", "strict", "none":
 	default:
 		return fmt.Errorf("invalid auth.cookie.same-site %q (allowed: lax, strict, none)", c.Auth.Cookie.SameSite)
+	}
+	// Refuse to ship session cookies over HTTP unless the operator
+	// explicitly opts in. Without this, an env-var typo
+	// (FLODRAW_AUTH_COOKIE_SECURE=false) silently downgrades the entire
+	// session security model.
+	if !c.Auth.Cookie.Secure && !c.Auth.Cookie.AllowInsecure {
+		return fmt.Errorf("auth.cookie.secure is false but auth.cookie.allow-insecure is not set; refusing to ship session cookies over HTTP")
+	}
+	// SameSite=None requires Secure=true; browsers reject the combo
+	// otherwise. Fail loudly at startup instead of silently breaking
+	// every cross-site request.
+	if sameSite == "none" && !c.Auth.Cookie.Secure {
+		return fmt.Errorf("auth.cookie.same-site=none requires auth.cookie.secure=true (browsers reject the combo)")
+	}
+	if c.Auth.RateLimit.LoginPerMinute < 0 || c.Auth.RateLimit.LoginBurst < 0 {
+		return fmt.Errorf("auth.rate-limit.login-* must be >= 0")
+	}
+	if c.Auth.RateLimit.VerificationPerMinute < 0 || c.Auth.RateLimit.VerificationBurst < 0 {
+		return fmt.Errorf("auth.rate-limit.verification-* must be >= 0")
 	}
 	return nil
 }

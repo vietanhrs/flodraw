@@ -3,10 +3,15 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/viper"
+	"github.com/stretchr/testify/require"
 )
 
+// TestLoadReadsGoogleOAuthEnv verifies the env-var binding path for the
+// Google OAuth fields — added in #24, kept here so a future viper
+// upgrade doesn't silently break the FLODRAW_AUTH_GOOGLE_* env reads.
 func TestLoadReadsGoogleOAuthEnv(t *testing.T) {
 	viper.Reset()
 	t.Cleanup(viper.Reset)
@@ -45,4 +50,77 @@ func TestLoadReadsGoogleOAuthEnv(t *testing.T) {
 	if got, want := cfg.Auth.Google.AllowedReturnOrigins, "http://localhost:5173,http://localhost:5174"; got != want {
 		t.Fatalf("AllowedReturnOrigins = %q, want %q", got, want)
 	}
+}
+
+// validBaseConfig returns a Config that passes validate(). Tests mutate
+// the field under test and re-validate to verify the rejection.
+func validBaseConfig() *Config {
+	cfg := &Config{}
+	cfg.Log.Level = "info"
+	cfg.Log.Format = "json"
+	cfg.HTTP.Addr = ":8080"
+	cfg.HTTP.PublicOrigin = "http://localhost:5173"
+	cfg.Database.DSN = "postgres://localhost/x"
+	cfg.Auth.CSRFSecret = strings.Repeat("a", 32)
+	cfg.Auth.CSRFTokenTTL = 24 * time.Hour
+	cfg.Auth.SessionTTL = time.Hour
+	cfg.Auth.VerificationTTL = time.Hour
+	cfg.Auth.InviteTTL = time.Hour
+	cfg.Auth.PasswordMinLen = 8
+	cfg.Auth.Argon2.HashConcurrency = 4
+	cfg.Auth.Cookie.SameSite = "lax"
+	cfg.Auth.Cookie.Secure = true
+	// Google OAuth validation requires StateTTL > 0 even when the
+	// client credentials aren't set (the "disabled" state is
+	// well-formed).
+	cfg.Auth.Google.StateTTL = 10 * time.Minute
+	return cfg
+}
+
+func TestValidate_BaseConfigIsAccepted(t *testing.T) {
+	require.NoError(t, validBaseConfig().validate())
+}
+
+// TestValidate_RejectsInsecureCookieByDefault locks down the S2 guard:
+// a misconfigured production deploy with Cookie.Secure=false should
+// fail startup unless the operator explicitly set AllowInsecure.
+func TestValidate_RejectsInsecureCookieByDefault(t *testing.T) {
+	cfg := validBaseConfig()
+	cfg.Auth.Cookie.Secure = false
+	err := cfg.validate()
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "secure")
+}
+
+func TestValidate_AcceptsInsecureCookieWhenAllowed(t *testing.T) {
+	cfg := validBaseConfig()
+	cfg.Auth.Cookie.Secure = false
+	cfg.Auth.Cookie.AllowInsecure = true
+	require.NoError(t, cfg.validate())
+}
+
+// TestValidate_RejectsSameSiteNoneWithoutSecure — browsers reject the
+// combo, so we should fail loudly at startup.
+func TestValidate_RejectsSameSiteNoneWithoutSecure(t *testing.T) {
+	cfg := validBaseConfig()
+	cfg.Auth.Cookie.SameSite = "none"
+	cfg.Auth.Cookie.Secure = false
+	cfg.Auth.Cookie.AllowInsecure = true // bypass the secure-required guard so we hit the none-requires-secure check
+	err := cfg.validate()
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "same-site=none")
+}
+
+func TestValidate_RejectsNegativeRateLimit(t *testing.T) {
+	cfg := validBaseConfig()
+	cfg.Auth.RateLimit.LoginPerMinute = -1
+	require.Error(t, cfg.validate())
+}
+
+func TestValidate_RejectsNonPositiveCSRFTTL(t *testing.T) {
+	cfg := validBaseConfig()
+	cfg.Auth.CSRFTokenTTL = 0
+	err := cfg.validate()
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "csrf-token-ttl")
 }

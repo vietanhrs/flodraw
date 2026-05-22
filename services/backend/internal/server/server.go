@@ -31,6 +31,14 @@ type Server struct {
 	folderService            *service.FolderService
 	teamService              *service.TeamService
 	realtimeHub              *realtime.Hub
+
+	// loginRateLimiter throttles signup + login (both expensive,
+	// argon2-running, and attacker-attractive). verificationRateLimiter
+	// caps /v1/auth/email/verification token issuance per IP so a
+	// logged-in user cannot spam the mailer endpoint. Both are nil-safe
+	// — a zero / negative configured rate disables that limiter.
+	loginRateLimiter        *ipRateLimiter
+	verificationRateLimiter *ipRateLimiter
 }
 
 // New constructs a Server with the services it needs.
@@ -59,21 +67,50 @@ func New(
 		folderService:            folders,
 		teamService:              teams,
 		realtimeHub:              hub,
+		loginRateLimiter: newIPRateLimiter(
+			cfg.Auth.RateLimit.LoginPerMinute,
+			cfg.Auth.RateLimit.LoginBurst,
+		),
+		verificationRateLimiter: newIPRateLimiter(
+			cfg.Auth.RateLimit.VerificationPerMinute,
+			cfg.Auth.RateLimit.VerificationBurst,
+		),
 	}
 }
 
 // Mount attaches the v1 REST routes and the collaboration WebSocket to the
 // given router. The OpenAPI surface lives at docs/api/openapi.yaml.
+//
+// Middleware ordering note: the sessionLoader is mounted only on the
+// authenticated subtree, NOT at /v1 root. Public auth routes
+// (signup, login, Google OAuth, email-verification confirm) need to
+// hit their per-IP rate limiter BEFORE any DB work — otherwise a
+// flooder sending random flodraw_session cookies would trigger one
+// session lookup per request even when the limiter is supposed to be
+// dropping them. sessionLoader runs only past the
+// "needs-a-session-to-do-anything" boundary.
 func (s *Server) Mount(r chi.Router) {
 	r.Route("/v1", func(r chi.Router) {
-		r.Use(s.sessionLoader)
-
-		// Public auth routes — no session required, no CSRF.
-		r.Post("/auth/signup", s.handleSignup)
-		r.Post("/auth/login", s.handleLogin)
-		r.Get("/auth/google/start", s.handleGoogleStart)
-		r.Get("/auth/google/callback", s.handleGoogleCallback)
-		r.Post("/auth/email/verification/confirm", s.handleConfirmEmailVerification)
+		// Public auth routes — no session required, no CSRF, NO
+		// session loader. Signup and login both run argon2id, so a
+		// flooder can pin CPU and memory; the per-IP rate limiter
+		// is the cheap upstream gate in front of the much more
+		// expensive argon2 semaphore. Confirmation tokens are
+		// single-use random nonces; rate limit them so an attacker
+		// can't burn the global rate budget by spamming token-shaped
+		// strings. The Google OAuth start/callback pair is
+		// rate-limited too — start writes a row to oauth_states on
+		// every hit and callback runs an outbound HTTP call to
+		// Google plus a DB upsert, both of which are attractive
+		// flood targets.
+		r.Group(func(r chi.Router) {
+			r.Use(s.rateLimitByIP(s.loginRateLimiter))
+			r.Post("/auth/signup", s.handleSignup)
+			r.Post("/auth/login", s.handleLogin)
+			r.Get("/auth/google/start", s.handleGoogleStart)
+			r.Get("/auth/google/callback", s.handleGoogleCallback)
+			r.Post("/auth/email/verification/confirm", s.handleConfirmEmailVerification)
+		})
 
 		// Public-by-token route (no session, payload carries authz).
 		// Per OpenAPI POST /v1/invites/decline overrides security: [].
@@ -82,8 +119,9 @@ func (s *Server) Mount(r chi.Router) {
 		// Public read route — anyone can fetch a published page.
 		r.Get("/public/pages/{slug}", s.handlePublicPage)
 
-		// Authenticated routes.
+		// Authenticated routes — sessionLoader runs only here.
 		r.Group(func(r chi.Router) {
+			r.Use(s.sessionLoader)
 			r.Use(s.requireSession)
 
 			// Reads — session only.
@@ -101,7 +139,12 @@ func (s *Server) Mount(r chi.Router) {
 			r.Group(func(r chi.Router) {
 				r.Use(s.requireCSRF)
 				r.Post("/auth/logout", s.handleLogout)
-				r.Post("/auth/email/verification", s.handleSendEmailVerification)
+				// Token issuance is session-scoped but still
+				// rate-limited per-IP so a single compromised
+				// session can't be used to spam the mailer
+				// endpoint across many emails.
+				r.With(s.rateLimitByIP(s.verificationRateLimiter)).
+					Post("/auth/email/verification", s.handleSendEmailVerification)
 
 				r.Post("/pages", s.handleCreatePage)
 				r.Patch("/pages/{pageID}", s.handleUpdatePage)

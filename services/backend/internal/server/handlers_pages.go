@@ -67,8 +67,8 @@ type createPageRequest struct {
 
 func (s *Server) handleCreatePage(w http.ResponseWriter, r *http.Request) {
 	var req createPageRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_input", "malformed JSON")
+	if err := decodeJSONLimited(r, &req, bodyCapLarge); err != nil {
+		writeDecodeError(w, err)
 		return
 	}
 	if req.TeamID == uuid.Nil {
@@ -113,8 +113,8 @@ func (s *Server) handleUpdatePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req updatePageRequest
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_input", "malformed JSON")
+	if err := decodeJSONLimited(r, &req, bodyCapLarge); err != nil {
+		writeDecodeError(w, err)
 		return
 	}
 	actor, _ := userFromContext(r.Context())
@@ -154,7 +154,7 @@ func (s *Server) handleDuplicatePage(w http.ResponseWriter, r *http.Request) {
 	var req duplicatePageRequest
 	if r.ContentLength > 0 {
 		if err := decodeJSON(r, &req); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_input", "malformed JSON")
+			writeDecodeError(w, err)
 			return
 		}
 	}
@@ -183,9 +183,16 @@ func (s *Server) handlePublishPage(w http.ResponseWriter, r *http.Request) {
 	}
 	var req publishPageRequest
 	if r.ContentLength != 0 {
-		if err := decodeJSON(r, &req); err != nil {
+		if err := decodeJSONLimited(r, &req, bodyCapLarge); err != nil {
+			// io.EOF is the "client sent an empty body even though
+			// ContentLength != 0" case — treat as no body, all
+			// fields stay at their zero values. Every other error
+			// (malformed JSON, body over cap, trailing junk) goes
+			// through the central decoder-error mapper so a
+			// too-large payload surfaces as 413 here just like on
+			// every other handler.
 			if !errors.Is(err, io.EOF) {
-				writeError(w, http.StatusBadRequest, "invalid_input", "malformed JSON")
+				writeDecodeError(w, err)
 				return
 			}
 		}
