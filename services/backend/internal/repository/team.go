@@ -21,7 +21,8 @@ type Team struct {
 // UserTeam is a team plus the membership role for one user.
 type UserTeam struct {
 	Team
-	Role string
+	Role             string
+	OwnerDisplayName string
 }
 
 // TeamMember is a team_members row joined with the users projection used by
@@ -113,9 +114,10 @@ func (r *TeamRepo) AddMember(ctx context.Context, q Querier, teamID, userID uuid
 // ListTeamsForUser returns all teams the user belongs to with their role.
 func (r *TeamRepo) ListTeamsForUser(ctx context.Context, q Querier, userID uuid.UUID) ([]UserTeam, error) {
 	const sql = `
-SELECT t.id, t.name, t.owner_user_id, t.created_by, tm.role
+SELECT t.id, t.name, t.owner_user_id, t.created_by, tm.role, owner.display_name
 FROM team_members tm
 JOIN teams t ON t.id = tm.team_id
+JOIN users owner ON owner.id = t.owner_user_id
 WHERE tm.user_id = $1
 ORDER BY t.created_at`
 	rows, err := q.Query(ctx, sql, userID)
@@ -127,7 +129,7 @@ ORDER BY t.created_at`
 	out := make([]UserTeam, 0)
 	for rows.Next() {
 		var ut UserTeam
-		if err := rows.Scan(&ut.ID, &ut.Name, &ut.OwnerUserID, &ut.CreatedBy, &ut.Role); err != nil {
+		if err := rows.Scan(&ut.ID, &ut.Name, &ut.OwnerUserID, &ut.CreatedBy, &ut.Role, &ut.OwnerDisplayName); err != nil {
 			return nil, fmt.Errorf("scan team row: %w", err)
 		}
 		out = append(out, ut)

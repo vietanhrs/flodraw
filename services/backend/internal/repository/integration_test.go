@@ -206,6 +206,7 @@ func TestTeamRepo_CreateAndListMembership(t *testing.T) {
 	must.Len(got, 1)
 	is.Equal(team.ID, got[0].ID)
 	is.Equal("owner", got[0].Role)
+	is.Equal(owner.DisplayName, got[0].OwnerDisplayName)
 }
 
 func TestTeamRepo_IsAdmin(t *testing.T) {

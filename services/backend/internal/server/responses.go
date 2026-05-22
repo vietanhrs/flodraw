@@ -116,10 +116,11 @@ type userBody struct {
 }
 
 type teamBody struct {
-	ID          uuid.UUID `json:"id"`
-	Name        string    `json:"name"`
-	OwnerUserID uuid.UUID `json:"ownerUserId"`
-	Role        string    `json:"role"`
+	ID               uuid.UUID `json:"id"`
+	Name             string    `json:"name"`
+	OwnerUserID      uuid.UUID `json:"ownerUserId"`
+	OwnerDisplayName string    `json:"ownerDisplayName,omitempty"`
+	Role             string    `json:"role"`
 }
 
 type authResponse struct {
@@ -150,7 +151,10 @@ func toUserBody(u repository.User) userBody {
 func toTeamBodies(teams []repository.UserTeam) []teamBody {
 	out := make([]teamBody, 0, len(teams))
 	for _, t := range teams {
-		out = append(out, teamBody{ID: t.ID, Name: t.Name, OwnerUserID: t.OwnerUserID, Role: t.Role})
+		out = append(out, teamBody{
+			ID: t.ID, Name: t.Name, OwnerUserID: t.OwnerUserID,
+			OwnerDisplayName: t.OwnerDisplayName, Role: t.Role,
+		})
 	}
 	return out
 }
