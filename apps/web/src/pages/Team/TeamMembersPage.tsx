@@ -1,10 +1,12 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import { Button, Select, Text, Toast } from "@flodesk/grain";
 import { EmptyState, ErrorState, LoadingState } from "@flodraw/ui";
-import { useSession } from "@flodraw/contracts";
+import { errorMessageForCode, useSession } from "@flodraw/contracts";
 
 import {
+  useIncomingTeamInvites,
   useTeamInvites,
   useTeamMembers,
   useTeamMutations,
@@ -20,24 +22,47 @@ const roleOptions = [
 
 export const TeamMembersPage = () => {
   const { teams, user } = useSession();
-  const { activeTeam } = useActiveTeam(teams);
+  const { activeTeam, setActiveTeamId } = useActiveTeam(teams);
+  const [searchParams, setSearchParams] = useSearchParams();
   const canManage = activeTeam?.role === "owner";
   const membersQuery = useTeamMembers(activeTeam?.id);
   const invitesQuery = useTeamInvites(canManage ? activeTeam?.id : null);
+  const incomingInvitesQuery = useIncomingTeamInvites(
+    user?.isEmailVerified ?? false
+  );
   const mutations = useTeamMutations();
+  const incomingInviteToken = searchParams.get("inviteToken")?.trim() ?? "";
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Exclude<TeamRole, "owner">>("editor");
   const [isSubmitting, setSubmitting] = useState(false);
+  const [isAcceptingInvite, setAcceptingInvite] = useState(false);
+  const [acceptingIncomingInviteId, setAcceptingIncomingInviteId] = useState<
+    string | null
+  >(null);
   const [feedback, setFeedback] = useState("");
   const [feedbackVariant, setFeedbackVariant] = useState<"success" | "danger">(
     "success"
   );
+  const incomingInvites = incomingInvitesQuery.data ?? [];
+  const shouldShowInviteTokenRow =
+    incomingInviteToken && incomingInvites.length === 0;
+
+  const clearInviteToken = () => {
+    if (!incomingInviteToken) return;
+    const nextSearchParams = new URLSearchParams(searchParams);
+    nextSearchParams.delete("inviteToken");
+    setSearchParams(nextSearchParams, { replace: true });
+  };
 
   if (!activeTeam) {
     return <EmptyState title="No team selected" body="Select a team first." />;
   }
 
-  if (membersQuery.error || (canManage && invitesQuery.error)) {
+  if (
+    membersQuery.error ||
+    (canManage && invitesQuery.error) ||
+    incomingInvitesQuery.error
+  ) {
     return (
       <ErrorState
         title="Could not load team members"
@@ -64,6 +89,41 @@ export const TeamMembersPage = () => {
       setFeedback(toApiError(err).message);
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const acceptIncomingInvite = async () => {
+    if (!incomingInviteToken) return;
+    setAcceptingInvite(true);
+    setFeedback("");
+    try {
+      const team = await mutations.acceptInvite(incomingInviteToken);
+      setActiveTeamId(team.id);
+      clearInviteToken();
+      setFeedbackVariant("success");
+      setFeedback(`Joined ${team.name}.`);
+    } catch (err) {
+      setFeedbackVariant("danger");
+      setFeedback(errorMessageForCode(toApiError(err).code));
+    } finally {
+      setAcceptingInvite(false);
+    }
+  };
+
+  const acceptListedIncomingInvite = async (inviteId: string) => {
+    setAcceptingIncomingInviteId(inviteId);
+    setFeedback("");
+    try {
+      const team = await mutations.acceptIncomingInvite(inviteId);
+      setActiveTeamId(team.id);
+      clearInviteToken();
+      setFeedbackVariant("success");
+      setFeedback(`Joined ${team.name}.`);
+    } catch (err) {
+      setFeedbackVariant("danger");
+      setFeedback(errorMessageForCode(toApiError(err).code));
+    } finally {
+      setAcceptingIncomingInviteId(null);
     }
   };
 
@@ -214,6 +274,87 @@ export const TeamMembersPage = () => {
           )}
         </section>
       ) : null}
+
+      <section className="team-panel" aria-label="Incoming invitation">
+        <Text tag="h2" size="l" weight="medium" color="shade13">
+          Incoming Invitation
+        </Text>
+        {user && !user.isEmailVerified ? (
+          <Text tag="p" size="m" color="content2">
+            Verify your email to view and accept incoming invitations.
+          </Text>
+        ) : incomingInvitesQuery.isLoading ? (
+          <LoadingState title="Loading invitations" />
+        ) : (
+          <div className="team-table">
+            {shouldShowInviteTokenRow ? (
+              <div className="team-row">
+                <div>
+                  <Text tag="p" size="m" weight="medium" color="shade13">
+                    Invitation link
+                  </Text>
+                  <Text tag="p" size="s" color="content2">
+                    Accept it with the account that matches the invited email.
+                  </Text>
+                </div>
+                <div className="team-row__actions">
+                  <Button
+                    variant="accent"
+                    size="m"
+                    isDisabled={isAcceptingInvite}
+                    hasSpinner={isAcceptingInvite}
+                    onClick={() => {
+                      void acceptIncomingInvite();
+                    }}
+                  >
+                    Accept
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+            {incomingInvites.map((incomingInvite) => {
+              const isAccepting =
+                acceptingIncomingInviteId === incomingInvite.invite.id;
+              return (
+                <div key={incomingInvite.invite.id} className="team-row">
+                  <div>
+                    <Text tag="p" size="m" weight="medium" color="shade13">
+                      {incomingInvite.team.name}
+                    </Text>
+                    <Text tag="p" size="s" color="content2">
+                      {incomingInvite.invite.role} · expires{" "}
+                      {new Intl.DateTimeFormat(undefined, {
+                        month: "short",
+                        day: "numeric",
+                      }).format(new Date(incomingInvite.invite.expiresAt))}
+                    </Text>
+                  </div>
+                  <div className="team-row__actions">
+                    <Button
+                      variant="accent"
+                      size="m"
+                      isDisabled={isAccepting}
+                      hasSpinner={isAccepting}
+                      onClick={() => {
+                        void acceptListedIncomingInvite(
+                          incomingInvite.invite.id
+                        );
+                      }}
+                    >
+                      Accept
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+            {!shouldShowInviteTokenRow && incomingInvites.length === 0 ? (
+              <Text tag="p" size="m" color="content2">
+                No incoming invitations.
+              </Text>
+            ) : null}
+          </div>
+        )}
+      </section>
 
       <Toast
         isOpen={feedback.length > 0}
