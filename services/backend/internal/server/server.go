@@ -134,6 +134,7 @@ func (s *Server) Mount(r chi.Router) {
 			r.Get("/pages/{pageID}", s.handleGetPage)
 			r.Get("/folders", s.handleListFolders)
 			r.Get("/folders/{folderID}", s.handleGetFolder)
+			r.Get("/invites/incoming", s.handleListIncomingInvites)
 
 			// Mutating session-authed routes — also require CSRF.
 			r.Group(func(r chi.Router) {
@@ -160,6 +161,7 @@ func (s *Server) Mount(r chi.Router) {
 				r.Delete("/folders/{folderID}", s.handleDeleteFolder)
 
 				r.Post("/invites/accept", s.handleAcceptInvite)
+				r.Post("/invites/{inviteID}/accept", s.handleAcceptIncomingInvite)
 			})
 
 			// Realtime collaboration upgrade endpoint (step 11).

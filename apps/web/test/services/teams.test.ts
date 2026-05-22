@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { teamService } from "@src/services/teams";
-import type { TeamInvite, TeamMember } from "@src/types/api";
+import type {
+  IncomingTeamInvite,
+  Team,
+  TeamInvite,
+  TeamMember,
+} from "@src/types/api";
 
 import { mockApiClient, primeCsrf } from "../testApiClient";
 
@@ -32,6 +37,18 @@ const invite: TeamInvite = {
   updatedAt: "2026-05-21T00:00:00Z",
 };
 
+const team: Team = {
+  id: "team-2",
+  name: "Design team",
+  ownerUserId: "owner-1",
+  role: "editor",
+};
+
+const incomingInvite: IncomingTeamInvite = {
+  invite,
+  team,
+};
+
 describe("teamService", () => {
   beforeEach(() => {
     sessionStorage.clear();
@@ -46,14 +63,19 @@ describe("teamService", () => {
     const { calls } = mockApiClient({
       "GET /teams/team-1/members": { members: [member] },
       "GET /teams/team-1/invites": { invites: [invite] },
+      "GET /invites/incoming": { invites: [incomingInvite] },
     });
 
     await expect(teamService.listMembers("team-1")).resolves.toEqual([member]);
     await expect(teamService.listInvites("team-1")).resolves.toEqual([invite]);
+    await expect(teamService.listIncomingInvites()).resolves.toEqual([
+      incomingInvite,
+    ]);
 
     expect(calls).toMatchObject([
       { method: "get", url: "/teams/team-1/members" },
       { method: "get", url: "/teams/team-1/invites" },
+      { method: "get", url: "/invites/incoming" },
     ]);
   });
 
@@ -61,6 +83,8 @@ describe("teamService", () => {
     const { calls } = mockApiClient({
       "PATCH /teams/team-1/members/user-1": { ...member, role: "viewer" },
       "POST /teams/team-1/invites/invite-1/resend": invite,
+      "POST /invites/accept": team,
+      "POST /invites/invite-1/accept": team,
     });
 
     await teamService.inviteMember({
@@ -80,6 +104,12 @@ describe("teamService", () => {
     await expect(
       teamService.resendInvite("team-1", "invite-1")
     ).resolves.toEqual(invite);
+    await expect(teamService.acceptInvite("invite-token")).resolves.toEqual(
+      team
+    );
+    await expect(teamService.acceptIncomingInvite("invite-1")).resolves.toEqual(
+      team
+    );
 
     expect(
       calls.map(({ method, url, body }) => ({ method, url, body }))
@@ -107,6 +137,16 @@ describe("teamService", () => {
       {
         method: "post",
         url: "/teams/team-1/invites/invite-1/resend",
+        body: undefined,
+      },
+      {
+        method: "post",
+        url: "/invites/accept",
+        body: { token: "invite-token" },
+      },
+      {
+        method: "post",
+        url: "/invites/invite-1/accept",
         body: undefined,
       },
     ]);

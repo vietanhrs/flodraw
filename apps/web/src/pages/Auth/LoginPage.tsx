@@ -11,6 +11,8 @@ import { LoginScreen, type LoginFormValues } from "@flodraw/ui";
 import { useSWRConfig } from "swr";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 
+import { absoluteReturnTo, safeReturnTo } from "@src/utils/returnTo";
+
 export const LoginPage = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -27,8 +29,9 @@ export const LoginPage = () => {
       : ""
   );
   const [isSubmitting, setSubmitting] = useState(false);
+  const returnToPath = safeReturnTo(searchParams.get("returnTo"));
 
-  if (existingUser) return <Navigate to="/pages" replace />;
+  if (existingUser) return <Navigate to={returnToPath} replace />;
 
   const submit = async (payload: LoginFormValues) => {
     setError("");
@@ -37,7 +40,7 @@ export const LoginPage = () => {
       const result = await authService().login(payload);
       setSession({ ...result.user, isAdmin: result.isAdmin }, result.teams);
       await mutate("session.me", result, { revalidate: false });
-      navigate("/pages", { replace: true });
+      navigate(returnToPath, { replace: true });
     } catch (err) {
       const apiError = toApiError(err);
       setError(errorMessageForCode(apiError.code));
@@ -57,7 +60,7 @@ export const LoginPage = () => {
       error={error}
       onGoogle={() => {
         startGoogleSignIn({
-          returnTo: new URL("/pages", window.location.origin).toString(),
+          returnTo: absoluteReturnTo(returnToPath),
           inviteToken: searchParams.get("inviteToken"),
         });
       }}

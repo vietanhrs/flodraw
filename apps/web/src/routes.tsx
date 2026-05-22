@@ -2,7 +2,12 @@
 import { lazy } from "react";
 
 import { LoadingState, SuspenseRoute } from "@flodraw/ui";
-import { Navigate, Outlet, createBrowserRouter } from "react-router-dom";
+import {
+  Navigate,
+  Outlet,
+  createBrowserRouter,
+  useLocation,
+} from "react-router-dom";
 import { useSession } from "@flodraw/contracts";
 
 import { AppLayout } from "./components/AppLayout";
@@ -31,9 +36,18 @@ const TeamMembersPage = lazy(() =>
 
 const ProtectedShell = () => {
   const { user, isLoading, error } = useSession();
+  const location = useLocation();
 
   if (isLoading) return <LoadingState title="Loading workspace" />;
-  if (error || !user) return <Navigate to="/login" replace />;
+  if (error || !user) {
+    const returnTo = location.pathname + location.search + location.hash;
+    return (
+      <Navigate
+        to={"/login?returnTo=" + encodeURIComponent(returnTo)}
+        replace
+      />
+    );
+  }
 
   return (
     <AppLayout>
