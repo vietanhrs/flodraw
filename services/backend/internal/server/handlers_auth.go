@@ -27,11 +27,94 @@ type confirmVerificationRequest struct {
 	Token string `json:"token"`
 }
 
-func decodeJSON(r *http.Request, into any) error {
+// Per-endpoint body size caps. Defense-in-depth on top of the
+// connection-level read timeout: the encoding/json decoder happily
+// processes deeply nested JSON until its recursion exhausts the
+// goroutine stack, so capping the body keeps the worst-case nesting
+// bounded too.
+//
+// Sizes chosen by what each endpoint actually needs:
+//   - bodyCapSmall:    auth credentials, invite/verification tokens,
+//     slug-only requests. None of these legitimately
+//     need more than a kilobyte; we leave 16 KiB of
+//     headroom for non-malicious clients.
+//   - bodyCapMedium:   bookkeeping payloads — folder renames, page
+//     creation without inline pageData, etc.
+//   - bodyCapLarge:    page-data writes. The wire `pageData` blob is
+//     the only thing that genuinely needs the old
+//     1 MiB cap; everything else got there because
+//     decodeJSON's default was 1 MiB.
+const (
+	bodyCapSmall  int64 = 16 * 1024
+	bodyCapMedium int64 = 64 * 1024
+	bodyCapLarge  int64 = 1 << 20
+)
+
+// ErrBodyTooLarge is returned by decodeJSONLimited when the request
+// body exceeds the per-endpoint cap. HTTP layer maps this to 413 so
+// the client can distinguish "your payload is huge" from generic
+// "your JSON is broken".
+var ErrBodyTooLarge = errors.New("request body exceeds size limit")
+
+// decodeJSONLimited enforces the per-endpoint body cap, decodes one
+// JSON value into into, and rejects anything trailing the value (a
+// second JSON value, extra non-whitespace bytes, etc.).
+//
+// The previous implementation wrapped r.Body in io.LimitReader, which
+// is a "stop reading after N bytes" wrapper. The decoder only reads
+// enough to parse one value, so a request like `{}` plus megabytes of
+// trailing whitespace went through without ever tripping the cap —
+// trailing bytes were happily drained by net/http when the handler
+// returned. http.MaxBytesReader is the correct primitive: reads past
+// the cap return *http.MaxBytesError, surfaced here as ErrBodyTooLarge.
+//
+// dec.Token() after Decode is the canonical "single JSON value" check:
+// it consumes trailing whitespace and returns io.EOF when nothing
+// remains, or the next token if the body carries extra content.
+func decodeJSONLimited(r *http.Request, into any, max int64) error {
+	r.Body = http.MaxBytesReader(nil, r.Body, max)
 	defer func() { _ = r.Body.Close() }()
-	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20)) // 1 MiB cap
+
+	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
-	return dec.Decode(into)
+	if err := dec.Decode(into); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return ErrBodyTooLarge
+		}
+		return err
+	}
+	if _, err := dec.Token(); err == nil {
+		// Token returned a real token → body had more than one value.
+		return errors.New("body must contain a single JSON value")
+	} else if !errors.Is(err, io.EOF) {
+		// Could be *http.MaxBytesError if the trailing data pushed
+		// total reads past the cap.
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return ErrBodyTooLarge
+		}
+		return err
+	}
+	return nil
+}
+
+// decodeJSON is the small-cap default for endpoints that don't carry
+// user-generated payloads. New handlers should prefer decodeJSONLimited
+// with an explicit cap when they take pageData / templates / etc.
+func decodeJSON(r *http.Request, into any) error {
+	return decodeJSONLimited(r, into, bodyCapSmall)
+}
+
+// writeDecodeError maps decodeJSONLimited's errors to the right HTTP
+// response: 413 for ErrBodyTooLarge, 400 invalid_input for anything
+// else (malformed JSON, unknown fields, trailing content).
+func writeDecodeError(w http.ResponseWriter, err error) {
+	if errors.Is(err, ErrBodyTooLarge) {
+		writeError(w, http.StatusRequestEntityTooLarge, "body_too_large", "request body exceeds size limit")
+		return
+	}
+	writeError(w, http.StatusBadRequest, "invalid_input", "malformed JSON")
 }
 
 func (s *Server) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
@@ -123,7 +206,7 @@ func oauthCodeRedirectURL(returnURL, code string) string {
 func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
 	var req signupRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_input", "malformed JSON")
+		writeDecodeError(w, err)
 		return
 	}
 	result, err := s.authService.Signup(r.Context(), service.SignupInput{
@@ -160,7 +243,7 @@ func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var req loginRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_input", "malformed JSON")
+		writeDecodeError(w, err)
 		return
 	}
 	result, err := s.authService.Login(r.Context(), service.LoginInput{
@@ -204,7 +287,11 @@ func (s *Server) handleSendEmailVerification(w http.ResponseWriter, r *http.Requ
 
 func (s *Server) handleConfirmEmailVerification(w http.ResponseWriter, r *http.Request) {
 	var req confirmVerificationRequest
-	if err := decodeJSON(r, &req); err != nil || req.Token == "" {
+	if err := decodeJSON(r, &req); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	if req.Token == "" {
 		writeError(w, http.StatusBadRequest, "invalid_input", "token is required")
 		return
 	}

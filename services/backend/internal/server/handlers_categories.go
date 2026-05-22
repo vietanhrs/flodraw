@@ -42,7 +42,7 @@ func (s *Server) handleAdminListCategories(w http.ResponseWriter, r *http.Reques
 func (s *Server) handleAdminCreateCategory(w http.ResponseWriter, r *http.Request) {
 	var req upsertCategoryRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_input", "malformed JSON")
+		writeDecodeError(w, err)
 		return
 	}
 	cat, err := s.categoryService.Create(r.Context(), service.CategoryUpsertInput{
@@ -62,7 +62,7 @@ func (s *Server) handleAdminUpdateCategory(w http.ResponseWriter, r *http.Reques
 	}
 	var req upsertCategoryRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_input", "malformed JSON")
+		writeDecodeError(w, err)
 		return
 	}
 	cat, err := s.categoryService.Update(r.Context(), id, service.CategoryUpsertInput{

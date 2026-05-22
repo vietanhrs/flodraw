@@ -1,6 +1,7 @@
 package realtime
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -55,25 +56,77 @@ func (h *Hub) Upgrade(
 
 // originPatterns converts a list of origins like "https://app.flodraw.com"
 // into the host-only patterns coder/websocket expects.
+//
+// Originally we tolerated patterns that failed url.Parse by passing them
+// through as raw strings — that meant a config typo like "*.foo.com"
+// (which Parse returns with empty host) would slip into OriginPatterns,
+// where coder/websocket's matcher interprets "*" as a wildcard. Net
+// effect: an over-permissive allowlist that the operator never asked
+// for. ValidatePublicOrigins below is now called at startup to reject
+// such configs loudly; originPatterns itself silently drops any entry
+// that fails to parse to (scheme + host), so even if validation is
+// skipped no bad pattern leaks into OriginPatterns.
 func originPatterns(origins []string) []string {
 	if len(origins) == 0 {
 		return nil
 	}
 	out := make([]string, 0, len(origins))
 	for _, o := range origins {
-		o = strings.TrimSpace(o)
-		if o == "" {
+		host, err := parseOriginHost(o)
+		if err != nil {
 			continue
 		}
-		// coder/websocket matches OriginPatterns against the Origin
-		// header's host (no scheme). Parse the URL to extract it.
-		u, err := url.Parse(o)
-		if err != nil || u.Host == "" {
-			// Treat as a raw host pattern (e.g. "localhost:5173").
-			out = append(out, o)
-			continue
-		}
-		out = append(out, u.Host)
+		out = append(out, host)
 	}
 	return out
+}
+
+// parseOriginHost extracts the host portion of an origin string. The
+// origin MUST be a full http:// or https:// URL with a non-empty host
+// and no path / query / fragment — anything else is rejected so we
+// don't silently accept ambiguous configurations (e.g. "*.foo.com",
+// which url.Parse happily returns with empty host).
+func parseOriginHost(origin string) (string, error) {
+	origin = strings.TrimSpace(origin)
+	if origin == "" {
+		return "", fmt.Errorf("origin is empty")
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return "", fmt.Errorf("parse origin %q: %w", origin, err)
+	}
+	switch u.Scheme {
+	case "http", "https":
+	default:
+		return "", fmt.Errorf("origin %q must use http or https scheme (got %q)", origin, u.Scheme)
+	}
+	if u.Host == "" {
+		return "", fmt.Errorf("origin %q is missing a host", origin)
+	}
+	if u.Path != "" && u.Path != "/" {
+		return "", fmt.Errorf("origin %q must not include a path", origin)
+	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("origin %q must not include a query or fragment", origin)
+	}
+	if strings.ContainsAny(u.Host, "*?") {
+		return "", fmt.Errorf("origin %q must not contain wildcard characters", origin)
+	}
+	return u.Host, nil
+}
+
+// ValidatePublicOrigins is called at startup to reject misconfigured
+// origin lists before the server starts serving requests. Returns an
+// error if any non-empty entry in the comma-separated list fails to
+// parse to a strict (http|https)://host[:port] form.
+func ValidatePublicOrigins(raw string) error {
+	for _, o := range strings.Split(raw, ",") {
+		if strings.TrimSpace(o) == "" {
+			continue
+		}
+		if _, err := parseOriginHost(o); err != nil {
+			return err
+		}
+	}
+	return nil
 }

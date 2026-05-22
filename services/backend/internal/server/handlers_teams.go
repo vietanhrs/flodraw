@@ -122,7 +122,7 @@ func (s *Server) handleInviteTeamMember(w http.ResponseWriter, r *http.Request) 
 	}
 	var req inviteTeamMemberRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_input", "malformed JSON")
+		writeDecodeError(w, err)
 		return
 	}
 	actor, _ := userFromContext(r.Context())
@@ -201,7 +201,7 @@ func (s *Server) handleUpdateTeamMemberRole(w http.ResponseWriter, r *http.Reque
 	}
 	var req updateMemberRoleRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_input", "malformed JSON")
+		writeDecodeError(w, err)
 		return
 	}
 	actor, _ := userFromContext(r.Context())
@@ -232,7 +232,11 @@ func (s *Server) handleRemoveTeamMember(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
 	var req inviteTokenRequest
-	if err := decodeJSON(r, &req); err != nil || req.Token == "" {
+	if err := decodeJSON(r, &req); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	if req.Token == "" {
 		writeError(w, http.StatusBadRequest, "invalid_input", "token is required")
 		return
 	}
@@ -247,7 +251,11 @@ func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDeclineInvite(w http.ResponseWriter, r *http.Request) {
 	var req inviteTokenRequest
-	if err := decodeJSON(r, &req); err != nil || req.Token == "" {
+	if err := decodeJSON(r, &req); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	if req.Token == "" {
 		writeError(w, http.StatusBadRequest, "invalid_input", "token is required")
 		return
 	}
