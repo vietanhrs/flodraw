@@ -1,11 +1,11 @@
-import { useContext } from 'react'
+import { useContext } from "react";
 
-import { ToastContext } from './toastContext'
+import { ToastContext } from "./toastContext";
 
 export const useToast = () => {
-  const context = useContext(ToastContext)
+  const context = useContext(ToastContext);
   if (!context) {
-    throw new Error('useToast must be used inside ToastProvider')
+    throw new Error("useToast must be used inside ToastProvider");
   }
-  return context
-}
+  return context;
+};

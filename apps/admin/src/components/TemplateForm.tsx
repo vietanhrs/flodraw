@@ -7,25 +7,25 @@ import {
   Text,
   TextInput,
   Textarea,
-} from '@flodesk/grain'
-import type { SubmitEvent } from 'react'
-import { useMemo, useState } from 'react'
+} from "@flodesk/grain";
+import type { SubmitEvent } from "react";
+import { useMemo, useState } from "react";
 
-import { PageDataRenderer, PreviewFrame } from '@flodraw/ui'
-import type { Category, Template } from '@src/services/adminCatalog'
+import { PageDataRenderer, PreviewFrame } from "@flodraw/ui";
+import type { Category, Template } from "@src/services/adminCatalog";
 import {
   buildTemplatePayload,
   templateValuesFrom,
   type TemplateFormValues,
-} from '@src/components/formUtils'
+} from "@src/components/formUtils";
 
 interface TemplateFormProps {
-  template?: Template | null
-  categories: Category[]
-  isOpen: boolean
-  isSaving?: boolean
-  onClose: () => void
-  onSubmit: (values: ReturnType<typeof buildTemplatePayload>) => Promise<void>
+  template?: Template | null;
+  categories: Category[];
+  isOpen: boolean;
+  isSaving?: boolean;
+  onClose: () => void;
+  onSubmit: (values: ReturnType<typeof buildTemplatePayload>) => Promise<void>;
 }
 
 export const TemplateForm = ({
@@ -36,11 +36,11 @@ export const TemplateForm = ({
   onClose,
   onSubmit,
 }: TemplateFormProps) => {
-  const firstCategoryId = categories[0]?.id ?? ''
+  const firstCategoryId = categories[0]?.id ?? "";
   const [values, setValues] = useState<TemplateFormValues>(() =>
-    templateValuesFrom(template, firstCategoryId),
-  )
-  const [error, setError] = useState<string | null>(null)
+    templateValuesFrom(template, firstCategoryId)
+  );
+  const [error, setError] = useState<string | null>(null);
 
   const categoryOptions = useMemo(
     () =>
@@ -49,39 +49,39 @@ export const TemplateForm = ({
         content: category.name,
         isDisabled: !category.isActive,
       })),
-    [categories],
-  )
+    [categories]
+  );
 
   const update = <K extends keyof TemplateFormValues>(
     key: K,
-    value: TemplateFormValues[K],
-  ) => setValues((current) => ({ ...current, [key]: value }))
+    value: TemplateFormValues[K]
+  ) => setValues((current) => ({ ...current, [key]: value }));
 
   const previewData = useMemo(() => {
-    if (values.previewHtml.trim()) return null
+    if (values.previewHtml.trim()) return null;
     try {
-      return JSON.parse(values.initialPageData)
+      return JSON.parse(values.initialPageData);
     } catch {
-      return null
+      return null;
     }
-  }, [values.initialPageData, values.previewHtml])
+  }, [values.initialPageData, values.previewHtml]);
 
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault()
+    event.preventDefault();
     try {
-      setError(null)
-      await onSubmit(buildTemplatePayload(values))
+      setError(null);
+      await onSubmit(buildTemplatePayload(values));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save template.')
+      setError(err instanceof Error ? err.message : "Could not save template.");
     }
-  }
+  };
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
       hasCloseButton
-      title={template ? 'Edit template' : 'New template'}
+      title={template ? "Edit template" : "New template"}
       cardMaxWidth="wide"
       cardMaxHeight="calc(100svh - 48px)"
       disableCloseHandler={isSaving}
@@ -94,7 +94,7 @@ export const TemplateForm = ({
               label="Category"
               value={values.categoryId}
               options={categoryOptions}
-              onChange={(option) => update('categoryId', option.value)}
+              onChange={(option) => update("categoryId", option.value)}
               placeholder="Select category"
               isDisabled={isSaving}
             />
@@ -102,7 +102,7 @@ export const TemplateForm = ({
               id="template-name"
               label="Name"
               value={values.name}
-              onChange={(event) => update('name', event.target.value)}
+              onChange={(event) => update("name", event.target.value)}
               placeholder="Launch update"
               isDisabled={isSaving}
             />
@@ -110,7 +110,7 @@ export const TemplateForm = ({
               id="template-slug"
               label="Slug"
               value={values.slug}
-              onChange={(event) => update('slug', event.target.value)}
+              onChange={(event) => update("slug", event.target.value)}
               placeholder="launch-update"
               isDisabled={isSaving}
             />
@@ -118,7 +118,7 @@ export const TemplateForm = ({
               id="template-description"
               label="Description"
               value={values.description}
-              onChange={(event) => update('description', event.target.value)}
+              onChange={(event) => update("description", event.target.value)}
               rows={3}
               isDisabled={isSaving}
             />
@@ -129,7 +129,7 @@ export const TemplateForm = ({
                 type="number"
                 value={values.initialPageDataVersion}
                 onChange={(event) =>
-                  update('initialPageDataVersion', event.target.value)
+                  update("initialPageDataVersion", event.target.value)
                 }
                 isDisabled={isSaving}
               />
@@ -138,7 +138,7 @@ export const TemplateForm = ({
                 label="Sort order"
                 type="number"
                 value={values.sortOrder}
-                onChange={(event) => update('sortOrder', event.target.value)}
+                onChange={(event) => update("sortOrder", event.target.value)}
                 isDisabled={isSaving}
               />
             </div>
@@ -146,7 +146,7 @@ export const TemplateForm = ({
               id="template-active"
               label="Active"
               isActive={values.isActive}
-              onChange={(event) => update('isActive', event.target.checked)}
+              onChange={(event) => update("isActive", event.target.checked)}
               isDisabled={isSaving}
             />
           </Stack>
@@ -156,7 +156,9 @@ export const TemplateForm = ({
               id="template-page-data"
               label="Initial PageData JSON"
               value={values.initialPageData}
-              onChange={(event) => update('initialPageData', event.target.value)}
+              onChange={(event) =>
+                update("initialPageData", event.target.value)
+              }
               rows={12}
               isDisabled={isSaving}
             />
@@ -164,7 +166,7 @@ export const TemplateForm = ({
               id="template-preview-html"
               label="Preview HTML"
               value={values.previewHtml}
-              onChange={(event) => update('previewHtml', event.target.value)}
+              onChange={(event) => update("previewHtml", event.target.value)}
               rows={8}
               hint="When present, preview HTML is used ahead of PageData."
               isDisabled={isSaving}
@@ -176,11 +178,16 @@ export const TemplateForm = ({
               Preview
             </Text>
             {values.previewHtml.trim() ? (
-              <PreviewFrame title="Template preview" html={values.previewHtml} />
+              <PreviewFrame
+                title="Template preview"
+                html={values.previewHtml}
+              />
             ) : previewData ? (
               <PageDataRenderer pageData={previewData} />
             ) : (
-              <div className="admin-preview-empty">Preview needs valid JSON.</div>
+              <div className="admin-preview-empty">
+                Preview needs valid JSON.
+              </div>
             )}
           </section>
         </div>
@@ -196,5 +203,5 @@ export const TemplateForm = ({
         </div>
       </form>
     </Modal>
-  )
-}
+  );
+};

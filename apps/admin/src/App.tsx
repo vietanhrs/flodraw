@@ -1,7 +1,7 @@
-import { AppProviders, ErrorBoundary } from '@flodraw/ui'
+import { AppProviders, ErrorBoundary } from "@flodraw/ui";
 
-import { AdminDashboard } from '@src/pages/AdminDashboard'
-import '@src/styles/admin.css'
+import { AdminDashboard } from "@src/pages/AdminDashboard";
+import "@src/styles/admin.css";
 
 function App() {
   return (
@@ -9,7 +9,7 @@ function App() {
       fallback={(error, retry) => (
         <main className="admin-root-error">
           <h1>Something went wrong</h1>
-          <p>{error?.message ?? 'Refresh the page or try again.'}</p>
+          <p>{error?.message ?? "Refresh the page or try again."}</p>
           <button type="button" onClick={retry}>
             Try again
           </button>
@@ -20,7 +20,7 @@ function App() {
         <AdminDashboard />
       </AppProviders>
     </ErrorBoundary>
-  )
+  );
 }
 
-export default App
+export default App;

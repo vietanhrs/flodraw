@@ -1,20 +1,20 @@
-import { Button, Modal, Stack, Switch, TextInput } from '@flodesk/grain'
-import type { SubmitEvent } from 'react'
-import { useState } from 'react'
+import { Button, Modal, Stack, Switch, TextInput } from "@flodesk/grain";
+import type { SubmitEvent } from "react";
+import { useState } from "react";
 
-import type { Category } from '@src/services/adminCatalog'
+import type { Category } from "@src/services/adminCatalog";
 import {
   buildCategoryPayload,
   categoryValuesFrom,
   type CategoryFormValues,
-} from '@src/components/formUtils'
+} from "@src/components/formUtils";
 
 interface CategoryFormProps {
-  category?: Category | null
-  isOpen: boolean
-  isSaving?: boolean
-  onClose: () => void
-  onSubmit: (values: ReturnType<typeof buildCategoryPayload>) => Promise<void>
+  category?: Category | null;
+  isOpen: boolean;
+  isSaving?: boolean;
+  onClose: () => void;
+  onSubmit: (values: ReturnType<typeof buildCategoryPayload>) => Promise<void>;
 }
 
 export const CategoryForm = ({
@@ -25,31 +25,31 @@ export const CategoryForm = ({
   onSubmit,
 }: CategoryFormProps) => {
   const [values, setValues] = useState<CategoryFormValues>(() =>
-    categoryValuesFrom(category),
-  )
-  const [error, setError] = useState<string | null>(null)
+    categoryValuesFrom(category)
+  );
+  const [error, setError] = useState<string | null>(null);
 
   const update = <K extends keyof CategoryFormValues>(
     key: K,
-    value: CategoryFormValues[K],
-  ) => setValues((current) => ({ ...current, [key]: value }))
+    value: CategoryFormValues[K]
+  ) => setValues((current) => ({ ...current, [key]: value }));
 
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
-    event.preventDefault()
+    event.preventDefault();
     try {
-      setError(null)
-      await onSubmit(buildCategoryPayload(values))
+      setError(null);
+      await onSubmit(buildCategoryPayload(values));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save category.')
+      setError(err instanceof Error ? err.message : "Could not save category.");
     }
-  }
+  };
 
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
       hasCloseButton
-      title={category ? 'Edit category' : 'New category'}
+      title={category ? "Edit category" : "New category"}
       cardMaxWidth="medium"
       disableCloseHandler={isSaving}
     >
@@ -59,7 +59,7 @@ export const CategoryForm = ({
             id="category-name"
             label="Name"
             value={values.name}
-            onChange={(event) => update('name', event.target.value)}
+            onChange={(event) => update("name", event.target.value)}
             placeholder="Newsletter"
             isDisabled={isSaving}
           />
@@ -67,7 +67,7 @@ export const CategoryForm = ({
             id="category-slug"
             label="Slug"
             value={values.slug}
-            onChange={(event) => update('slug', event.target.value)}
+            onChange={(event) => update("slug", event.target.value)}
             placeholder="newsletter"
             hint="Lowercase URL key. Spaces will be converted to hyphens."
             isDisabled={isSaving}
@@ -77,7 +77,7 @@ export const CategoryForm = ({
             label="Sort order"
             type="number"
             value={values.sortOrder}
-            onChange={(event) => update('sortOrder', event.target.value)}
+            onChange={(event) => update("sortOrder", event.target.value)}
             placeholder="10"
             isDisabled={isSaving}
           />
@@ -85,7 +85,7 @@ export const CategoryForm = ({
             id="category-active"
             label="Active"
             isActive={values.isActive}
-            onChange={(event) => update('isActive', event.target.checked)}
+            onChange={(event) => update("isActive", event.target.checked)}
             isDisabled={isSaving}
           />
           {error ? <p className="admin-form__error">{error}</p> : null}
@@ -100,5 +100,5 @@ export const CategoryForm = ({
         </Stack>
       </form>
     </Modal>
-  )
-}
+  );
+};

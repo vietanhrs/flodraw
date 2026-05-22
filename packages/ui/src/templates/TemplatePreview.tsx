@@ -1,22 +1,19 @@
-import { Button, Stack, Text } from '@flodesk/grain'
-import type { ReactNode } from 'react'
+import { Button, Stack, Text } from "@flodesk/grain";
+import type { ReactNode } from "react";
 
-import type { CategoryOption } from '../categories/CategoryControls'
-import { CategoryTag } from '../categories/CategoryControls'
-import {
-  PageDataRenderer,
-  type PageData,
-} from '../preview/PageDataRenderer'
+import type { CategoryOption } from "../categories/CategoryControls";
+import { CategoryTag } from "../categories/CategoryControls";
+import { PageDataRenderer, type PageData } from "../preview/PageDataRenderer";
 
-export const TEMPLATE_PREVIEW_WIDTH = 600
-export const TEMPLATE_PREVIEW_HEIGHT = 785
+export const TEMPLATE_PREVIEW_WIDTH = 600;
+export const TEMPLATE_PREVIEW_HEIGHT = 785;
 
 interface PreviewFrameProps {
-  title: string
-  html?: string | null
-  width?: number
-  height?: number
-  children?: ReactNode
+  title: string;
+  html?: string | null;
+  width?: number;
+  height?: number;
+  children?: ReactNode;
 }
 
 export const PreviewFrame = ({
@@ -28,7 +25,7 @@ export const PreviewFrame = ({
 }: PreviewFrameProps) => (
   <div
     className="fd-preview-frame"
-    style={{ ['--fd-preview-aspect' as string]: `${width} / ${height}` }}
+    style={{ ["--fd-preview-aspect" as string]: `${width} / ${height}` }}
   >
     {html ? (
       <iframe
@@ -48,16 +45,16 @@ export const PreviewFrame = ({
       children
     )}
   </div>
-)
+);
 
 interface TemplatePreviewCardProps {
-  title: string
-  category?: CategoryOption
-  previewHtml?: string | null
-  initialPageData?: PageData | null
-  actions?: ReactNode
-  onPrimaryAction?: () => void
-  primaryActionLabel?: string
+  title: string;
+  category?: CategoryOption;
+  previewHtml?: string | null;
+  initialPageData?: PageData | null;
+  actions?: ReactNode;
+  onPrimaryAction?: () => void;
+  primaryActionLabel?: string;
 }
 
 export const TemplatePreviewCard = ({
@@ -67,7 +64,7 @@ export const TemplatePreviewCard = ({
   initialPageData,
   actions,
   onPrimaryAction,
-  primaryActionLabel = 'Preview',
+  primaryActionLabel = "Preview",
 }: TemplatePreviewCardProps) => (
   <article className="fd-template-card">
     <PreviewFrame title={`${title} preview`} html={previewHtml}>
@@ -90,4 +87,4 @@ export const TemplatePreviewCard = ({
       </div>
     ) : null}
   </article>
-)
+);

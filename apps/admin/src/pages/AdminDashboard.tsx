@@ -1,5 +1,5 @@
-import { Button, Stack, Tab, TabGroup, Text } from '@flodesk/grain'
-import { useState } from 'react'
+import { Button, Stack, Tab, TabGroup, Text } from "@flodesk/grain";
+import { useState } from "react";
 
 import {
   FlodeskLogo,
@@ -8,7 +8,7 @@ import {
   LoginScreen,
   NotAuthorizedScreen,
   type LoginFormValues,
-} from '@flodraw/ui'
+} from "@flodraw/ui";
 import {
   authService,
   errorMessageForCode,
@@ -17,57 +17,57 @@ import {
   useLogout,
   useSession,
   useSessionStore,
-} from '@flodraw/contracts'
-import { CategoriesPage } from '@src/pages/CategoriesPage'
-import { TemplatesPage } from '@src/pages/TemplatesPage'
+} from "@flodraw/contracts";
+import { CategoriesPage } from "@src/pages/CategoriesPage";
+import { TemplatesPage } from "@src/pages/TemplatesPage";
 import {
   useAdminCategories,
   useAdminTemplates,
-} from '@src/hooks/useAdminCatalog'
+} from "@src/hooks/useAdminCatalog";
 
-type AdminSection = 'templates' | 'categories'
+type AdminSection = "templates" | "categories";
 
 const tabs: Array<{ id: AdminSection; label: string }> = [
-  { id: 'templates', label: 'Templates' },
-  { id: 'categories', label: 'Categories' },
-]
+  { id: "templates", label: "Templates" },
+  { id: "categories", label: "Categories" },
+];
 
 const AdminAuthGate = () => {
-  const session = useSession()
-  const logout = useLogout()
-  const setSession = useSessionStore((state) => state.setSession)
+  const session = useSession();
+  const logout = useLogout();
+  const setSession = useSessionStore((state) => state.setSession);
   const [loginValues, setLoginValues] = useState<LoginFormValues>({
-    email: '',
-    password: '',
-  })
-  const [isLoggingIn, setIsLoggingIn] = useState(false)
+    email: "",
+    password: "",
+  });
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(() => {
-    const errorCode = new URLSearchParams(window.location.search).get('error')
-    return errorCode ? errorMessageForCode(errorCode) : null
-  })
+    const errorCode = new URLSearchParams(window.location.search).get("error");
+    return errorCode ? errorMessageForCode(errorCode) : null;
+  });
 
   if (session.isLoading) {
     return (
       <main className="admin-centered">
         <Text color="content2">Loading admin session...</Text>
       </main>
-    )
+    );
   }
 
   if (!session.user) {
     const submitLogin = async (values: LoginFormValues) => {
-      setIsLoggingIn(true)
-      setLoginError(null)
+      setIsLoggingIn(true);
+      setLoginError(null);
       try {
-        const result = await authService().login(values)
-        await authService().csrf()
-        setSession({ ...result.user, isAdmin: result.isAdmin }, result.teams)
+        const result = await authService().login(values);
+        await authService().csrf();
+        setSession({ ...result.user, isAdmin: result.isAdmin }, result.teams);
       } catch (error) {
-        setLoginError(toApiError(error).message)
+        setLoginError(toApiError(error).message);
       } finally {
-        setIsLoggingIn(false)
+        setIsLoggingIn(false);
       }
-    }
+    };
 
     return (
       <LoginScreen
@@ -78,36 +78,36 @@ const AdminAuthGate = () => {
         onSubmit={submitLogin}
         onGoogle={() => {
           startGoogleSignIn({
-            returnTo: new URL('/', window.location.origin).toString(),
-          })
+            returnTo: new URL("/", window.location.origin).toString(),
+          });
         }}
       />
-    )
+    );
   }
 
-  if (!session.isAdmin) return <NotAuthorizedScreen adminRequired />
+  if (!session.isAdmin) return <NotAuthorizedScreen adminRequired />;
 
   return (
     <AdminWorkspace
       user={session.user}
       onLogout={() => {
-        void logout()
+        void logout();
       }}
     />
-  )
-}
+  );
+};
 
 const AdminWorkspace = ({
   user,
   onLogout,
 }: {
-  user: NonNullable<ReturnType<typeof useSession>['user']>
-  onLogout: () => void
+  user: NonNullable<ReturnType<typeof useSession>["user"]>;
+  onLogout: () => void;
 }) => {
-  const [section, setSection] = useState<AdminSection>('templates')
-  const categories = useAdminCategories()
-  const templates = useAdminTemplates()
-  const hasError = categories.error || templates.error
+  const [section, setSection] = useState<AdminSection>("templates");
+  const categories = useAdminCategories();
+  const templates = useAdminTemplates();
+  const hasError = categories.error || templates.error;
 
   return (
     <div className="fd-shell admin-shell">
@@ -135,7 +135,7 @@ const AdminWorkspace = ({
                 Content operations
               </Text>
             </div>
-            <Button variant="neutral" onClick={() => setSection('templates')}>
+            <Button variant="neutral" onClick={() => setSection("templates")}>
               Review templates
             </Button>
           </div>
@@ -146,7 +146,7 @@ const AdminWorkspace = ({
             </InlineErrorMessage>
           ) : null}
 
-          {section === 'templates' ? (
+          {section === "templates" ? (
             <TemplatesPage
               categories={categories.data}
               templates={templates.data}
@@ -163,9 +163,7 @@ const AdminWorkspace = ({
         </Stack>
       </main>
     </div>
-  )
-}
+  );
+};
 
-export const AdminDashboard = () => (
-  <AdminAuthGate />
-)
+export const AdminDashboard = () => <AdminAuthGate />;

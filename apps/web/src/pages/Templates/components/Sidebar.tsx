@@ -1,14 +1,14 @@
-import { Stack, Text } from '@flodesk/grain'
-import { FlodeskLogo } from '@flodraw/ui'
-import { Link } from 'react-router-dom'
+import { Stack, Text } from "@flodesk/grain";
+import { FlodeskLogo } from "@flodraw/ui";
+import { Link } from "react-router-dom";
 
-import type { Category } from '@src/types/api'
-import { ALL_CATEGORY_ID } from '../templateCategories'
+import type { Category } from "@src/types/api";
+import { ALL_CATEGORY_ID } from "../templateCategories";
 
 interface SidebarProps {
-  categories: Category[]
-  activeCategoryId: string
-  onStartBlank: () => void
+  categories: Category[];
+  activeCategoryId: string;
+  onStartBlank: () => void;
 }
 
 export const Sidebar = ({
@@ -32,24 +32,24 @@ export const Sidebar = ({
         </Text>
         <Stack tag="nav" gap="s" aria-label="Template categories">
           {categories.map((category) => {
-            const isActive = category.id === activeCategoryId
+            const isActive = category.id === activeCategoryId;
             const to =
               category.id === ALL_CATEGORY_ID
-                ? '/templates'
-                : `/templates?category=${category.id}`
+                ? "/templates"
+                : `/templates?category=${category.id}`;
             return (
               <Link
                 key={category.id}
                 to={to}
-                aria-current={isActive ? 'page' : undefined}
+                aria-current={isActive ? "page" : undefined}
                 className={
-                  'tpl-sidebar__link' +
-                  (isActive ? ' tpl-sidebar__link--active' : '')
+                  "tpl-sidebar__link" +
+                  (isActive ? " tpl-sidebar__link--active" : "")
                 }
               >
                 {category.name}
               </Link>
-            )
+            );
           })}
           <button
             type="button"
@@ -61,5 +61,5 @@ export const Sidebar = ({
         </Stack>
       </Stack>
     </aside>
-  )
-}
+  );
+};

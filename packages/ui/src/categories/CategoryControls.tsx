@@ -1,16 +1,16 @@
-import { Select } from '@flodesk/grain'
+import { Select } from "@flodesk/grain";
 
 export interface CategoryOption {
-  id: string
-  label: string
-  description?: string
+  id: string;
+  label: string;
+  description?: string;
 }
 
 interface CategoryControlProps {
-  categories: CategoryOption[]
-  activeCategoryId: string
-  onChange: (categoryId: string) => void
-  allLabel?: string
+  categories: CategoryOption[];
+  activeCategoryId: string;
+  onChange: (categoryId: string) => void;
+  allLabel?: string;
 }
 
 export const CategorySidebar = ({
@@ -24,19 +24,19 @@ export const CategorySidebar = ({
         key={category.id}
         type="button"
         className={
-          'fd-category-list__item' +
+          "fd-category-list__item" +
           (category.id === activeCategoryId
-            ? ' fd-category-list__item--active'
-            : '')
+            ? " fd-category-list__item--active"
+            : "")
         }
-        aria-current={category.id === activeCategoryId ? 'page' : undefined}
+        aria-current={category.id === activeCategoryId ? "page" : undefined}
         onClick={() => onChange(category.id)}
       >
         {category.label}
       </button>
     ))}
   </nav>
-)
+);
 
 export const CategorySelect = ({
   categories,
@@ -52,20 +52,18 @@ export const CategorySelect = ({
     }))}
     onChange={(option) => onChange(String(option.value))}
   />
-)
+);
 
 export const CategoryTag = ({
   category,
   isActive,
 }: {
-  category: CategoryOption
-  isActive?: boolean
+  category: CategoryOption;
+  isActive?: boolean;
 }) => (
   <span
-    className={
-      'fd-category-tag' + (isActive ? ' fd-category-tag--active' : '')
-    }
+    className={"fd-category-tag" + (isActive ? " fd-category-tag--active" : "")}
   >
     {category.label}
   </span>
-)
+);

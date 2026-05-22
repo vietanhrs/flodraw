@@ -1,7 +1,7 @@
-export { adminService } from '@flodraw/contracts'
+export { adminService } from "@flodraw/contracts";
 export type {
   Category,
   Template,
   UpsertCategoryPayload,
   UpsertTemplatePayload,
-} from '@flodraw/contracts'
+} from "@flodraw/contracts";

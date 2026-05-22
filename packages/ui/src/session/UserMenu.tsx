@@ -1,44 +1,44 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from "react";
 
 export interface SessionUser {
-  id: string
-  email: string
-  displayName: string
-  avatarUrl?: string | null
-  isAdmin?: boolean
+  id: string;
+  email: string;
+  displayName: string;
+  avatarUrl?: string | null;
+  isAdmin?: boolean;
 }
 
 interface UserMenuProps {
-  user: SessionUser
-  onLogout: () => void
-  menuItems?: Array<{ label: string; onSelect: () => void }>
+  user: SessionUser;
+  onLogout: () => void;
+  menuItems?: Array<{ label: string; onSelect: () => void }>;
 }
 
 const initialsFor = (name: string) =>
   name
-    .split(' ')
+    .split(" ")
     .filter(Boolean)
     .slice(0, 2)
     .map((part) => part[0])
-    .join('')
-    .toUpperCase() || 'FD'
+    .join("")
+    .toUpperCase() || "FD";
 
 export const UserMenu = ({ user, onLogout, menuItems = [] }: UserMenuProps) => {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!open) return
+    if (!open) return;
 
     const closeOnOutside = (event: MouseEvent) => {
       if (!ref.current?.contains(event.target as Node)) {
-        setOpen(false)
+        setOpen(false);
       }
-    }
+    };
 
-    document.addEventListener('mousedown', closeOnOutside)
-    return () => document.removeEventListener('mousedown', closeOnOutside)
-  }, [open])
+    document.addEventListener("mousedown", closeOnOutside);
+    return () => document.removeEventListener("mousedown", closeOnOutside);
+  }, [open]);
 
   return (
     <div className="fd-user-menu" ref={ref}>
@@ -78,8 +78,8 @@ export const UserMenu = ({ user, onLogout, menuItems = [] }: UserMenuProps) => {
               className="fd-menu-button"
               role="menuitem"
               onClick={() => {
-                item.onSelect()
-                setOpen(false)
+                item.onSelect();
+                setOpen(false);
               }}
             >
               {item.label}
@@ -96,8 +96,8 @@ export const UserMenu = ({ user, onLogout, menuItems = [] }: UserMenuProps) => {
         </div>
       ) : null}
     </div>
-  )
-}
+  );
+};
 
 export const HeaderShell = ({
   brand,
@@ -105,33 +105,33 @@ export const HeaderShell = ({
   onLogout,
   children,
 }: {
-  brand: React.ReactNode
-  user: SessionUser
-  onLogout: () => void
-  children?: React.ReactNode
+  brand: React.ReactNode;
+  user: SessionUser;
+  onLogout: () => void;
+  children?: React.ReactNode;
 }) => (
   <header className="fd-shell__header">
     {brand}
     <div>{children}</div>
     <UserMenu user={user} onLogout={onLogout} />
   </header>
-)
+);
 
 export const NotAuthorizedScreen = ({
   adminRequired,
 }: {
-  adminRequired?: boolean
+  adminRequired?: boolean;
 }) => (
   <section className="fd-state">
     <div className="fd-state__inner">
       <h1 className="fd-state__title">
-        {adminRequired ? 'Admin access required' : 'Not authorized'}
+        {adminRequired ? "Admin access required" : "Not authorized"}
       </h1>
       <p className="fd-state__body">
         {adminRequired
-          ? 'Use an admin account to continue.'
-          : 'You do not have permission to access this page.'}
+          ? "Use an admin account to continue."
+          : "You do not have permission to access this page."}
       </p>
     </div>
   </section>
-)
+);

@@ -1,40 +1,40 @@
-import { useState } from 'react'
+import { useState } from "react";
 
-import { Button, Select, Text, Toast } from '@flodesk/grain'
-import { EmptyState, ErrorState, LoadingState } from '@flodraw/ui'
-import { useSession } from '@flodraw/contracts'
+import { Button, Select, Text, Toast } from "@flodesk/grain";
+import { EmptyState, ErrorState, LoadingState } from "@flodraw/ui";
+import { useSession } from "@flodraw/contracts";
 
 import {
   useTeamInvites,
   useTeamMembers,
   useTeamMutations,
-} from '@src/hooks/useTeamMembers'
-import { useActiveTeam } from '@src/hooks/useWorkspace'
-import { toApiError } from '@src/services/api'
-import type { TeamRole } from '@src/types/api'
+} from "@src/hooks/useTeamMembers";
+import { useActiveTeam } from "@src/hooks/useWorkspace";
+import { toApiError } from "@src/services/api";
+import type { TeamRole } from "@src/types/api";
 
 const roleOptions = [
-  { value: 'editor', content: 'Editor' },
-  { value: 'viewer', content: 'Viewer' },
-]
+  { value: "editor", content: "Editor" },
+  { value: "viewer", content: "Viewer" },
+];
 
 export const TeamMembersPage = () => {
-  const { teams, user } = useSession()
-  const { activeTeam } = useActiveTeam(teams)
-  const canManage = activeTeam?.role === 'owner'
-  const membersQuery = useTeamMembers(activeTeam?.id)
-  const invitesQuery = useTeamInvites(canManage ? activeTeam?.id : null)
-  const mutations = useTeamMutations()
-  const [email, setEmail] = useState('')
-  const [role, setRole] = useState<Exclude<TeamRole, 'owner'>>('editor')
-  const [isSubmitting, setSubmitting] = useState(false)
-  const [feedback, setFeedback] = useState('')
-  const [feedbackVariant, setFeedbackVariant] = useState<'success' | 'danger'>(
-    'success',
-  )
+  const { teams, user } = useSession();
+  const { activeTeam } = useActiveTeam(teams);
+  const canManage = activeTeam?.role === "owner";
+  const membersQuery = useTeamMembers(activeTeam?.id);
+  const invitesQuery = useTeamInvites(canManage ? activeTeam?.id : null);
+  const mutations = useTeamMutations();
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<Exclude<TeamRole, "owner">>("editor");
+  const [isSubmitting, setSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const [feedbackVariant, setFeedbackVariant] = useState<"success" | "danger">(
+    "success"
+  );
 
   if (!activeTeam) {
-    return <EmptyState title="No team selected" body="Select a team first." />
+    return <EmptyState title="No team selected" body="Select a team first." />;
   }
 
   if (membersQuery.error || (canManage && invitesQuery.error)) {
@@ -43,29 +43,29 @@ export const TeamMembersPage = () => {
         title="Could not load team members"
         body="Refresh after the backend is reachable."
       />
-    )
+    );
   }
 
   const invite = async () => {
-    if (!email.trim()) return
-    setSubmitting(true)
-    setFeedback('')
+    if (!email.trim()) return;
+    setSubmitting(true);
+    setFeedback("");
     try {
       await mutations.inviteMember({
         teamId: activeTeam.id,
         email: email.trim(),
         role,
-      })
-      setEmail('')
-      setFeedbackVariant('success')
-      setFeedback('Invitation sent.')
+      });
+      setEmail("");
+      setFeedbackVariant("success");
+      setFeedback("Invitation sent.");
     } catch (err) {
-      setFeedbackVariant('danger')
-      setFeedback(toApiError(err).message)
+      setFeedbackVariant("danger");
+      setFeedback(toApiError(err).message);
     } finally {
-      setSubmitting(false)
+      setSubmitting(false);
     }
-  }
+  };
 
   return (
     <main className="team-root">
@@ -96,7 +96,7 @@ export const TeamMembersPage = () => {
               options={roleOptions}
               value={role}
               onChange={(option) =>
-                setRole(option.value as Exclude<TeamRole, 'owner'>)
+                setRole(option.value as Exclude<TeamRole, "owner">)
               }
             />
             <Button
@@ -105,7 +105,7 @@ export const TeamMembersPage = () => {
               isDisabled={isSubmitting}
               hasSpinner={isSubmitting}
               onClick={() => {
-                void invite()
+                void invite();
               }}
             >
               Invite
@@ -135,13 +135,16 @@ export const TeamMembersPage = () => {
                 <div className="team-row__actions">
                   <span className="team-role">{member.role}</span>
                   {canManage &&
-                  member.role !== 'owner' &&
+                  member.role !== "owner" &&
                   member.user.id !== user?.id ? (
                     <Button
                       size="m"
                       variant="neutral"
                       onClick={() => {
-                        void mutations.removeMember(activeTeam.id, member.user.id)
+                        void mutations.removeMember(
+                          activeTeam.id,
+                          member.user.id
+                        );
                       }}
                     >
                       Remove
@@ -172,10 +175,10 @@ export const TeamMembersPage = () => {
                       {inviteItem.email}
                     </Text>
                     <Text tag="p" size="s" color="content2">
-                      {inviteItem.role} · expires{' '}
+                      {inviteItem.role} · expires{" "}
                       {new Intl.DateTimeFormat(undefined, {
-                        month: 'short',
-                        day: 'numeric',
+                        month: "short",
+                        day: "numeric",
                       }).format(new Date(inviteItem.expiresAt))}
                     </Text>
                   </div>
@@ -184,7 +187,10 @@ export const TeamMembersPage = () => {
                       size="m"
                       variant="neutral"
                       onClick={() => {
-                        void mutations.resendInvite(activeTeam.id, inviteItem.id)
+                        void mutations.resendInvite(
+                          activeTeam.id,
+                          inviteItem.id
+                        );
                       }}
                     >
                       Resend
@@ -193,7 +199,10 @@ export const TeamMembersPage = () => {
                       size="m"
                       variant="neutral"
                       onClick={() => {
-                        void mutations.cancelInvite(activeTeam.id, inviteItem.id)
+                        void mutations.cancelInvite(
+                          activeTeam.id,
+                          inviteItem.id
+                        );
                       }}
                     >
                       Cancel
@@ -210,10 +219,10 @@ export const TeamMembersPage = () => {
         isOpen={feedback.length > 0}
         variant={feedbackVariant}
         dismissTimeout={5000}
-        onDismiss={() => setFeedback('')}
+        onDismiss={() => setFeedback("")}
       >
         <span role="status">{feedback}</span>
       </Toast>
     </main>
-  )
-}
+  );
+};

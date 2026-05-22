@@ -6,19 +6,27 @@ import {
   IconTrash,
   Stack,
   Text,
-} from '@flodesk/grain'
-import { useMemo, useState } from 'react'
+} from "@flodesk/grain";
+import { useMemo, useState } from "react";
 
-import { DestructiveActionDialog, EmptyState, ErrorState, LoadingState } from '@flodraw/ui'
-import { useAdminCatalogMutations } from '@src/hooks/useAdminCatalog'
-import type { Category, UpsertCategoryPayload } from '@src/services/adminCatalog'
-import { StatusPill } from '@src/components/StatusPill'
-import { CategoryForm } from '@src/components/CategoryForm'
+import {
+  DestructiveActionDialog,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from "@flodraw/ui";
+import { useAdminCatalogMutations } from "@src/hooks/useAdminCatalog";
+import type {
+  Category,
+  UpsertCategoryPayload,
+} from "@src/services/adminCatalog";
+import { StatusPill } from "@src/components/StatusPill";
+import { CategoryForm } from "@src/components/CategoryForm";
 
 interface CategoriesPageProps {
-  categories?: Category[]
-  isLoading?: boolean
-  error?: unknown
+  categories?: Category[];
+  isLoading?: boolean;
+  error?: unknown;
 }
 
 export const CategoriesPage = ({
@@ -26,55 +34,56 @@ export const CategoriesPage = ({
   isLoading,
   error,
 }: CategoriesPageProps) => {
-  const [editing, setEditing] = useState<Category | null>(null)
-  const [deactivating, setDeactivating] = useState<Category | null>(null)
-  const [isFormOpen, setIsFormOpen] = useState(false)
-  const [isWorking, setIsWorking] = useState(false)
-  const { saveCategory, deactivateCategory } = useAdminCatalogMutations()
+  const [editing, setEditing] = useState<Category | null>(null);
+  const [deactivating, setDeactivating] = useState<Category | null>(null);
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [isWorking, setIsWorking] = useState(false);
+  const { saveCategory, deactivateCategory } = useAdminCatalogMutations();
 
   const sortedCategories = useMemo(
     () =>
       [...categories].sort(
         (left, right) =>
-          left.sortOrder - right.sortOrder || left.name.localeCompare(right.name),
+          left.sortOrder - right.sortOrder ||
+          left.name.localeCompare(right.name)
       ),
-    [categories],
-  )
+    [categories]
+  );
 
   const openCreate = () => {
-    setEditing(null)
-    setIsFormOpen(true)
-  }
+    setEditing(null);
+    setIsFormOpen(true);
+  };
 
   const openEdit = (category: Category) => {
-    setEditing(category)
-    setIsFormOpen(true)
-  }
+    setEditing(category);
+    setIsFormOpen(true);
+  };
 
   const submit = async (payload: UpsertCategoryPayload) => {
-    setIsWorking(true)
+    setIsWorking(true);
     try {
-      await saveCategory(editing?.id, payload)
-      setIsFormOpen(false)
-      setEditing(null)
+      await saveCategory(editing?.id, payload);
+      setIsFormOpen(false);
+      setEditing(null);
     } finally {
-      setIsWorking(false)
+      setIsWorking(false);
     }
-  }
+  };
 
   const confirmDeactivate = async () => {
-    if (!deactivating) return
-    setIsWorking(true)
+    if (!deactivating) return;
+    setIsWorking(true);
     try {
-      await deactivateCategory(deactivating.id)
-      setDeactivating(null)
+      await deactivateCategory(deactivating.id);
+      setDeactivating(null);
     } finally {
-      setIsWorking(false)
+      setIsWorking(false);
     }
-  }
+  };
 
-  if (isLoading) return <LoadingState title="Loading categories" />
-  if (error) return <ErrorState title="Could not load categories" />
+  if (isLoading) return <LoadingState title="Loading categories" />;
+  if (error) return <ErrorState title="Could not load categories" />;
 
   return (
     <Stack gap="l">
@@ -133,7 +142,7 @@ export const CategoriesPage = ({
 
       {isFormOpen ? (
         <CategoryForm
-          key={editing?.id ?? 'new-category'}
+          key={editing?.id ?? "new-category"}
           category={editing}
           isOpen
           isSaving={isWorking}
@@ -147,7 +156,7 @@ export const CategoriesPage = ({
         body={
           deactivating
             ? `Deactivate “${deactivating.name}”? Existing templates keep their category but this category leaves active browsing.`
-            : ''
+            : ""
         }
         confirmLabel="Deactivate"
         isWorking={isWorking}
@@ -155,5 +164,5 @@ export const CategoriesPage = ({
         onConfirm={confirmDeactivate}
       />
     </Stack>
-  )
-}
+  );
+};

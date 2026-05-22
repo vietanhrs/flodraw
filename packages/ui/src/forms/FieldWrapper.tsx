@@ -1,11 +1,11 @@
-import type { ReactNode } from 'react'
+import type { ReactNode } from "react";
 
 interface FieldWrapperProps {
-  label: string
-  htmlFor?: string
-  hint?: ReactNode
-  error?: ReactNode
-  children: ReactNode
+  label: string;
+  htmlFor?: string;
+  hint?: ReactNode;
+  error?: ReactNode;
+  children: ReactNode;
 }
 
 export const FieldWrapper = ({
@@ -27,4 +27,4 @@ export const FieldWrapper = ({
       </p>
     ) : null}
   </div>
-)
+);

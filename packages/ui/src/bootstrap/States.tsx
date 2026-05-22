@@ -1,13 +1,13 @@
-import { Button, Spinner, Text } from '@flodesk/grain'
+import { Button, Spinner, Text } from "@flodesk/grain";
 
-type StateVariant = 'empty' | 'error' | 'loading'
+type StateVariant = "empty" | "error" | "loading";
 
 interface BaseStateProps {
-  title: string
-  body?: string
-  actionLabel?: string
-  onAction?: () => void
-  variant?: StateVariant
+  title: string;
+  body?: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  variant?: StateVariant;
 }
 
 export const EmptyState = ({
@@ -15,11 +15,11 @@ export const EmptyState = ({
   body,
   actionLabel,
   onAction,
-  variant = 'empty',
+  variant = "empty",
 }: BaseStateProps) => (
   <section className={`fd-state fd-state--${variant}`} aria-live="polite">
     <div className="fd-state__inner">
-      {variant === 'loading' ? <Spinner /> : null}
+      {variant === "loading" ? <Spinner /> : null}
       <h2 className="fd-state__title">{title}</h2>
       {body ? <p className="fd-state__body">{body}</p> : null}
       {actionLabel && onAction ? (
@@ -29,18 +29,18 @@ export const EmptyState = ({
       ) : null}
     </div>
   </section>
-)
+);
 
-export const LoadingState = ({ title = 'Loading' }: { title?: string }) => (
+export const LoadingState = ({ title = "Loading" }: { title?: string }) => (
   <EmptyState title={title} variant="loading" />
-)
+);
 
 export const ErrorState = ({
-  title = 'Unable to load',
+  title = "Unable to load",
   body,
   actionLabel,
   onAction,
-}: Omit<BaseStateProps, 'variant' | 'title'> & { title?: string }) => (
+}: Omit<BaseStateProps, "variant" | "title"> & { title?: string }) => (
   <EmptyState
     title={title}
     body={body}
@@ -48,10 +48,14 @@ export const ErrorState = ({
     onAction={onAction}
     variant="error"
   />
-)
+);
 
-export const InlineErrorMessage = ({ children }: { children: React.ReactNode }) => (
+export const InlineErrorMessage = ({
+  children,
+}: {
+  children: React.ReactNode;
+}) => (
   <Text tag="p" size="s" color="content2">
     {children}
   </Text>
-)
+);

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState } from "react";
 
 import {
   Button,
@@ -9,36 +9,36 @@ import {
   IconSearch,
   Text,
   Toast,
-} from '@flodesk/grain'
-import { EmptyState, ErrorState, LoadingState } from '@flodraw/ui'
-import { useSession } from '@flodraw/contracts'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+} from "@flodesk/grain";
+import { EmptyState, ErrorState, LoadingState } from "@flodraw/ui";
+import { useSession } from "@flodraw/contracts";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
-import { useFolders, usePageMutations, usePages } from '@src/hooks/usePages'
-import { useActiveTeam } from '@src/hooks/useWorkspace'
-import { toApiError } from '@src/services/api'
-import type { PageSummary } from '@src/types/api'
+import { useFolders, usePageMutations, usePages } from "@src/hooks/usePages";
+import { useActiveTeam } from "@src/hooks/useWorkspace";
+import { toApiError } from "@src/services/api";
+import type { PageSummary } from "@src/types/api";
 
-import { PageCard } from './components/PageCard'
+import { PageCard } from "./components/PageCard";
 
 export const PagesPage = () => {
-  const navigate = useNavigate()
-  const [searchParams, setSearchParams] = useSearchParams()
-  const { teams } = useSession()
-  const { activeTeam } = useActiveTeam(teams)
-  const canEdit = activeTeam ? activeTeam.role !== 'viewer' : false
-  const view = searchParams.get('view') === 'folders' ? 'folders' : 'pages'
-  const folderId = searchParams.get('folder')
-  const published = searchParams.get('published') === 'true' ? true : undefined
-  const query = searchParams.get('q') ?? ''
-  const [draftQuery, setDraftQuery] = useState(query)
-  const [searchOpen, setSearchOpen] = useState(Boolean(query))
-  const [sortDescending, setSortDescending] = useState(true)
-  const [feedback, setFeedback] = useState('')
-  const [feedbackVariant, setFeedbackVariant] = useState<'success' | 'danger'>(
-    'success',
-  )
-  const { createFolder, duplicatePage, deletePage } = usePageMutations()
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { teams } = useSession();
+  const { activeTeam } = useActiveTeam(teams);
+  const canEdit = activeTeam ? activeTeam.role !== "viewer" : false;
+  const view = searchParams.get("view") === "folders" ? "folders" : "pages";
+  const folderId = searchParams.get("folder");
+  const published = searchParams.get("published") === "true" ? true : undefined;
+  const query = searchParams.get("q") ?? "";
+  const [draftQuery, setDraftQuery] = useState(query);
+  const [searchOpen, setSearchOpen] = useState(Boolean(query));
+  const [sortDescending, setSortDescending] = useState(true);
+  const [feedback, setFeedback] = useState("");
+  const [feedbackVariant, setFeedbackVariant] = useState<"success" | "danger">(
+    "success"
+  );
+  const { createFolder, duplicatePage, deletePage } = usePageMutations();
 
   const pageParams = useMemo(
     () =>
@@ -50,84 +50,84 @@ export const PagesPage = () => {
             q: query || undefined,
           }
         : null,
-    [activeTeam, folderId, published, query],
-  )
-  const pagesQuery = usePages(pageParams)
-  const foldersQuery = useFolders(activeTeam?.id)
+    [activeTeam, folderId, published, query]
+  );
+  const pagesQuery = usePages(pageParams);
+  const foldersQuery = useFolders(activeTeam?.id);
   const currentFolderName = folderId
     ? foldersQuery.data?.find((folder) => folder.id === folderId)?.name
-    : null
+    : null;
   const sortedPages = useMemo(() => {
-    const pages = [...(pagesQuery.data ?? [])]
+    const pages = [...(pagesQuery.data ?? [])];
     pages.sort((a, b) => {
       const delta =
-        new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-      return sortDescending ? delta : -delta
-    })
-    return pages
-  }, [pagesQuery.data, sortDescending])
+        new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+      return sortDescending ? delta : -delta;
+    });
+    return pages;
+  }, [pagesQuery.data, sortDescending]);
 
   const makeFolder = async () => {
-    if (!activeTeam || !canEdit) return
-    const name = window.prompt('Folder name')
-    if (!name?.trim()) return
+    if (!activeTeam || !canEdit) return;
+    const name = window.prompt("Folder name");
+    if (!name?.trim()) return;
     try {
-      await createFolder(activeTeam.id, name.trim())
+      await createFolder(activeTeam.id, name.trim());
     } catch (err) {
-      setFeedbackVariant('danger')
-      setFeedback(toApiError(err).message)
+      setFeedbackVariant("danger");
+      setFeedback(toApiError(err).message);
     }
-  }
+  };
 
   const duplicate = async (page: PageSummary) => {
-    if (!canEdit) return
+    if (!canEdit) return;
     try {
       const next = await duplicatePage(page.id, {
         title: `${page.title} copy`,
         folderIds: folderId ? [folderId] : page.folderIds,
-      })
-      setFeedbackVariant('success')
-      setFeedback('Page duplicated.')
-      void navigate(`/pages/${next.id}/editor`)
+      });
+      setFeedbackVariant("success");
+      setFeedback("Page duplicated.");
+      void navigate(`/pages/${next.id}/editor`);
     } catch (err) {
-      setFeedbackVariant('danger')
-      setFeedback(toApiError(err).message)
+      setFeedbackVariant("danger");
+      setFeedback(toApiError(err).message);
     }
-  }
+  };
 
   const remove = async (page: PageSummary) => {
-    if (!canEdit) return
-    if (!window.confirm(`Delete "${page.title}"?`)) return
+    if (!canEdit) return;
+    if (!window.confirm(`Delete "${page.title}"?`)) return;
     try {
-      await deletePage(page.id)
-      setFeedbackVariant('success')
-      setFeedback('Page deleted.')
+      await deletePage(page.id);
+      setFeedbackVariant("success");
+      setFeedback("Page deleted.");
     } catch (err) {
-      setFeedbackVariant('danger')
-      setFeedback(toApiError(err).message)
+      setFeedbackVariant("danger");
+      setFeedback(toApiError(err).message);
     }
-  }
+  };
 
   const applySearch = () => {
-    const next = new URLSearchParams(searchParams)
-    if (draftQuery.trim()) next.set('q', draftQuery.trim())
-    else next.delete('q')
-    setSearchParams(next)
-  }
+    const next = new URLSearchParams(searchParams);
+    if (draftQuery.trim()) next.set("q", draftQuery.trim());
+    else next.delete("q");
+    setSearchParams(next);
+  };
 
-  const setView = (nextView: 'pages' | 'folders') => {
-    const next = new URLSearchParams(searchParams)
-    if (nextView === 'folders') next.set('view', 'folders')
-    else next.delete('view')
-    setSearchParams(next)
-  }
+  const setView = (nextView: "pages" | "folders") => {
+    const next = new URLSearchParams(searchParams);
+    if (nextView === "folders") next.set("view", "folders");
+    else next.delete("view");
+    setSearchParams(next);
+  };
 
   const togglePublishedFilter = () => {
-    const next = new URLSearchParams(searchParams)
-    if (published) next.delete('published')
-    else next.set('published', 'true')
-    setSearchParams(next)
-  }
+    const next = new URLSearchParams(searchParams);
+    if (published) next.delete("published");
+    else next.set("published", "true");
+    setSearchParams(next);
+  };
 
   if (!activeTeam) {
     return (
@@ -135,7 +135,7 @@ export const PagesPage = () => {
         title="No team workspace"
         body="Create or join a team before building pages."
       />
-    )
+    );
   }
 
   if (foldersQuery.error || pagesQuery.error) {
@@ -144,7 +144,7 @@ export const PagesPage = () => {
         title="Could not load pages"
         body="Refresh after the backend is reachable."
       />
-    )
+    );
   }
 
   return (
@@ -155,18 +155,18 @@ export const PagesPage = () => {
             <button
               type="button"
               role="tab"
-              aria-selected={view === 'pages'}
-              className={view === 'pages' ? 'active' : undefined}
-              onClick={() => setView('pages')}
+              aria-selected={view === "pages"}
+              className={view === "pages" ? "active" : undefined}
+              onClick={() => setView("pages")}
             >
-              {currentFolderName ?? 'My pages'}
+              {currentFolderName ?? "My pages"}
             </button>
             <button
               type="button"
               role="tab"
-              aria-selected={view === 'folders'}
-              className={view === 'folders' ? 'active' : undefined}
-              onClick={() => setView('folders')}
+              aria-selected={view === "folders"}
+              className={view === "folders" ? "active" : undefined}
+              onClick={() => setView("folders")}
             >
               Folders
             </button>
@@ -194,7 +194,7 @@ export const PagesPage = () => {
               className="pages-control-button"
               onClick={togglePublishedFilter}
             >
-              {published ? 'Published' : 'Status'}
+              {published ? "Published" : "Status"}
               <IconChevronDown width={12} height={12} aria-hidden="true" />
             </button>
             <div className="pages-view-toggle" aria-label="View mode">
@@ -212,7 +212,7 @@ export const PagesPage = () => {
                 size="m"
                 icon={<IconPlus width={14} height={14} />}
                 onClick={() => {
-                  void navigate('/templates')
+                  void navigate("/templates");
                 }}
               >
                 New page
@@ -230,7 +230,7 @@ export const PagesPage = () => {
               aria-label="Search pages"
               onChange={(event) => setDraftQuery(event.currentTarget.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter') applySearch()
+                if (event.key === "Enter") applySearch();
               }}
             />
             <Button variant="neutral" size="m" onClick={applySearch}>
@@ -239,14 +239,14 @@ export const PagesPage = () => {
           </div>
         ) : null}
 
-        {view === 'folders' ? (
+        {view === "folders" ? (
           <div className="folders-grid">
             {canEdit ? (
               <button
                 type="button"
                 className="folder-card folder-card--create"
                 onClick={() => {
-                  void makeFolder()
+                  void makeFolder();
                 }}
               >
                 <IconPlus width={18} height={18} aria-hidden="true" />
@@ -258,13 +258,13 @@ export const PagesPage = () => {
                 key={folder.id}
                 type="button"
                 className={
-                  folder.id === folderId ? 'folder-card active' : 'folder-card'
+                  folder.id === folderId ? "folder-card active" : "folder-card"
                 }
                 onClick={() => {
-                  const next = new URLSearchParams(searchParams)
-                  next.delete('view')
-                  next.set('folder', folder.id)
-                  setSearchParams(next)
+                  const next = new URLSearchParams(searchParams);
+                  next.delete("view");
+                  next.set("folder", folder.id);
+                  setSearchParams(next);
                 }}
               >
                 <Text tag="span" size="m" weight="medium" color="shade13">
@@ -283,14 +283,14 @@ export const PagesPage = () => {
             title="No pages yet"
             body={
               canEdit
-                ? 'Start from a blank page or pick a template.'
-                : 'No pages are available in this workspace yet.'
+                ? "Start from a blank page or pick a template."
+                : "No pages are available in this workspace yet."
             }
-            actionLabel={canEdit ? 'New page' : undefined}
+            actionLabel={canEdit ? "New page" : undefined}
             onAction={
               canEdit
                 ? () => {
-                    void navigate('/templates')
+                    void navigate("/templates");
                   }
                 : undefined
             }
@@ -304,10 +304,10 @@ export const PagesPage = () => {
                   canEdit={canEdit}
                   page={page}
                   onDuplicate={(nextPage) => {
-                    void duplicate(nextPage)
+                    void duplicate(nextPage);
                   }}
                   onDelete={(nextPage) => {
-                    void remove(nextPage)
+                    void remove(nextPage);
                   }}
                 />
               ))}
@@ -329,10 +329,10 @@ export const PagesPage = () => {
         isOpen={feedback.length > 0}
         variant={feedbackVariant}
         dismissTimeout={5000}
-        onDismiss={() => setFeedback('')}
+        onDismiss={() => setFeedback("")}
       >
         <span role="status">{feedback}</span>
       </Toast>
     </main>
-  )
-}
+  );
+};

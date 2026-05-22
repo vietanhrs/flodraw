@@ -12,49 +12,49 @@ import {
   IconUpload,
   Text,
   TextButton,
-} from '@flodesk/grain'
-import { FlodeskLogo } from '@flodraw/ui'
+} from "@flodesk/grain";
+import { FlodeskLogo } from "@flodraw/ui";
 
-import type { CollaborationPresence } from '@src/services/realtime'
+import type { CollaborationPresence } from "@src/services/realtime";
 import {
   useEditorActions,
   useEditorHistoryState,
   useEditorViewport,
-} from '@src/pages/Editor/state/EditorContext'
+} from "@src/pages/Editor/state/EditorContext";
 
 interface Props {
-  pageTitle: string
-  collaborationStatus: 'connecting' | 'connected' | 'offline' | 'error'
-  collaborationError: string | null
-  collaborators: CollaborationPresence[]
-  isPublished: boolean
-  publishedUrl?: string | null
-  isPublishing: boolean
-  onBack: () => void
-  onPublish: () => void
-  onUnpublish: () => void
-  isCompact?: boolean
-  canEdit?: boolean
+  pageTitle: string;
+  collaborationStatus: "connecting" | "connected" | "offline" | "error";
+  collaborationError: string | null;
+  collaborators: CollaborationPresence[];
+  isPublished: boolean;
+  publishedUrl?: string | null;
+  isPublishing: boolean;
+  onBack: () => void;
+  onPublish: () => void;
+  onUnpublish: () => void;
+  isCompact?: boolean;
+  canEdit?: boolean;
 }
 
 const collaborationLabel = (
-  status: Props['collaborationStatus'],
-  error: string | null,
+  status: Props["collaborationStatus"],
+  error: string | null
 ) => {
-  if (status === 'connected') return 'Live'
-  if (status === 'connecting') return 'Connecting'
-  if (status === 'error') return error ?? 'Realtime error'
-  return 'Offline'
-}
+  if (status === "connected") return "Live";
+  if (status === "connecting") return "Connecting";
+  if (status === "error") return error ?? "Realtime error";
+  return "Offline";
+};
 
 const initialsFor = (name: string) =>
   name
-    .split(' ')
+    .split(" ")
     .filter(Boolean)
     .slice(0, 2)
     .map((part) => part[0])
-    .join('')
-    .toUpperCase() || 'FD'
+    .join("")
+    .toUpperCase() || "FD";
 
 export const Header = ({
   pageTitle,
@@ -70,12 +70,12 @@ export const Header = ({
   isCompact = false,
   canEdit = true,
 }: Props) => {
-  const { canUndo, canRedo } = useEditorHistoryState()
-  const viewport = useEditorViewport()
-  const { undo, redo, setViewport } = useEditorActions()
+  const { canUndo, canRedo } = useEditorHistoryState();
+  const viewport = useEditorViewport();
+  const { undo, redo, setViewport } = useEditorActions();
   const statusLabel = canEdit
     ? collaborationLabel(collaborationStatus, collaborationError)
-    : 'Preview'
+    : "Preview";
 
   return (
     <Flex
@@ -172,21 +172,21 @@ export const Header = ({
           <IconButton
             role="radio"
             type="button"
-            isActive={viewport === 'desktop'}
-            aria-checked={viewport === 'desktop'}
+            isActive={viewport === "desktop"}
+            aria-checked={viewport === "desktop"}
             aria-label="Desktop view"
             title="Desktop view"
-            onClick={() => setViewport('desktop')}
+            onClick={() => setViewport("desktop")}
             icon={<IconMonitor width={16} height={16} />}
           />
           <IconButton
             role="radio"
             type="button"
-            isActive={viewport === 'mobile'}
-            aria-checked={viewport === 'mobile'}
+            isActive={viewport === "mobile"}
+            aria-checked={viewport === "mobile"}
             aria-label="Mobile view"
             title="Mobile view"
-            onClick={() => setViewport('mobile')}
+            onClick={() => setViewport("mobile")}
             icon={<IconPhone width={16} height={16} />}
           />
         </Arrange>
@@ -196,7 +196,7 @@ export const Header = ({
             type="button"
             aria-label="Open published page"
             title="Open published page"
-            onClick={() => window.open(publishedUrl, '_blank', 'noopener')}
+            onClick={() => window.open(publishedUrl, "_blank", "noopener")}
             icon={<IconLink width={16} height={16} />}
           />
         ) : null}
@@ -219,10 +219,14 @@ export const Header = ({
             hasSpinner={isPublishing}
             onClick={onPublish}
           >
-            {isPublishing ? 'Publishing' : isPublished ? 'Republish' : 'Publish'}
+            {isPublishing
+              ? "Publishing"
+              : isPublished
+                ? "Republish"
+                : "Publish"}
           </Button>
         ) : null}
       </Flex>
     </Flex>
-  )
-}
+  );
+};

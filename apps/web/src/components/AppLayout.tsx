@@ -1,22 +1,22 @@
-import { FlodeskLogo, UserMenu } from '@flodraw/ui'
-import { useLogout, useSession } from '@flodraw/contracts'
-import type { ReactNode } from 'react'
-import { NavLink, useNavigate } from 'react-router-dom'
+import { FlodeskLogo, UserMenu } from "@flodraw/ui";
+import { useLogout, useSession } from "@flodraw/contracts";
+import type { ReactNode } from "react";
+import { NavLink, useNavigate } from "react-router-dom";
 
-import { useActiveTeam } from '@src/hooks/useWorkspace'
+import { useActiveTeam } from "@src/hooks/useWorkspace";
 
 interface AppLayoutProps {
-  children: ReactNode
+  children: ReactNode;
 }
 
 export const AppLayout = ({ children }: AppLayoutProps) => {
-  const navigate = useNavigate()
-  const logout = useLogout()
-  const { user, teams } = useSession()
-  const { activeTeam, activeTeamId, setActiveTeamId } = useActiveTeam(teams)
-  const canEdit = activeTeam ? activeTeam.role !== 'viewer' : false
+  const navigate = useNavigate();
+  const logout = useLogout();
+  const { user, teams } = useSession();
+  const { activeTeam, activeTeamId, setActiveTeamId } = useActiveTeam(teams);
+  const canEdit = activeTeam ? activeTeam.role !== "viewer" : false;
 
-  if (!user) return null
+  if (!user) return null;
 
   return (
     <div className="app-shell">
@@ -45,7 +45,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
             <select
               className="app-team-select"
               aria-label="Select team"
-              value={activeTeamId ?? ''}
+              value={activeTeamId ?? ""}
               onChange={(event) => setActiveTeamId(event.currentTarget.value)}
             >
               {teams.map((team) => (
@@ -58,12 +58,12 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
           <UserMenu
             user={user}
             onLogout={() => {
-              void logout().then(() => navigate('/login', { replace: true }))
+              void logout().then(() => navigate("/login", { replace: true }));
             }}
             menuItems={[
               {
-                label: 'Team member',
-                onSelect: () => navigate('/account/team'),
+                label: "Team member",
+                onSelect: () => navigate("/account/team"),
               },
             ]}
           />
@@ -71,5 +71,5 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
       </header>
       {children}
     </div>
-  )
-}
+  );
+};
