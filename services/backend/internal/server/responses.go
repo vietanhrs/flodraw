@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/vietanhrs/flodraw/services/backend/internal/httputil"
 	"github.com/vietanhrs/flodraw/services/backend/internal/repository"
 	"github.com/vietanhrs/flodraw/services/backend/internal/service"
 )
@@ -22,86 +23,85 @@ type errorBody struct {
 	Details map[string]any `json:"details,omitempty"`
 }
 
+// writeJSON is a thin package-local alias for httputil.WriteJSON so the
+// many existing handler call sites stay compact (writeJSON(...) vs
+// httputil.WriteJSON(...)). All package-local writers route through
+// here so there's exactly one place that touches Content-Type +
+// json.Encoder.
 func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+	httputil.WriteJSON(w, status, body)
 }
 
 func writeError(w http.ResponseWriter, status int, code, message string) {
 	writeJSON(w, status, errorBody{Code: code, Message: message})
 }
 
+// serviceErrorMapping is one row in the service-error registry —
+// (sentinel, HTTP status, stable error code, human message). One row
+// per sentinel; the writeServiceError loop picks the first match via
+// errors.Is so wrapped errors still match their root cause.
+type serviceErrorMapping struct {
+	err     error
+	status  int
+	code    string
+	message string
+}
+
+// serviceErrorMappings replaces the previous ~30-case switch with a
+// declarative table. New service errors land here as a single new
+// entry instead of another `case` arm, and the mapping for each
+// sentinel sits on a single readable line. Order matters: the loop
+// uses errors.Is, so a more-specific sentinel must precede any
+// sentinel it wraps. None of the current entries wrap each other, but
+// keeping the table append-only avoids future surprises.
+var serviceErrorMappings = []serviceErrorMapping{
+	{service.ErrInvalidInput, http.StatusBadRequest, "invalid_input", "request payload failed validation"},
+	{service.ErrInvalidCredentials, http.StatusUnauthorized, "invalid_credentials", "email or password is incorrect"},
+	{service.ErrEmailInUse, http.StatusConflict, "email_in_use", "an account with this email already exists"},
+	{service.ErrSessionNotFound, http.StatusUnauthorized, "unauthorized", "session expired or missing"},
+	{service.ErrOAuthNotConfigured, http.StatusServiceUnavailable, "oauth_not_configured", "Google sign-in is not configured"},
+	{service.ErrInvalidOAuthState, http.StatusBadRequest, "oauth_state_invalid", "OAuth state is invalid or expired"},
+	{service.ErrGoogleEmailNotVerified, http.StatusForbidden, "email_not_verified", "Google account email must be verified"},
+	{service.ErrVerificationTokenInvalid, http.StatusGone, "verification_token_invalid", "verification token is invalid"},
+	{service.ErrVerificationTokenExpired, http.StatusGone, "verification_token_expired", "verification token has expired"},
+	{service.ErrVerificationTokenConsumed, http.StatusGone, "verification_token_consumed", "verification token already used"},
+	{service.ErrCategoryNotFound, http.StatusNotFound, errCodeNotFound, "category not found"},
+	{service.ErrCategorySlugInUse, http.StatusConflict, "slug_in_use", "category slug already in use"},
+	{service.ErrTemplateNotFound, http.StatusNotFound, errCodeNotFound, "template not found"},
+	{service.ErrTemplateSlugInUse, http.StatusConflict, "slug_in_use", "template slug already in use"},
+	{service.ErrForbidden, http.StatusForbidden, "forbidden", "you do not have permission for this resource"},
+	{service.ErrPageNotFound, http.StatusNotFound, errCodeNotFound, "page not found"},
+	{service.ErrFolderNotFound, http.StatusNotFound, errCodeNotFound, "folder not found"},
+	{service.ErrPageDataVersionDowngrade, http.StatusBadRequest, "page_data_version_downgrade", "pageDataVersion must be >= current version"},
+	{service.ErrPublishSlugInUse, http.StatusConflict, "slug_in_use", "publish slug is held by another active page"},
+	{service.ErrPageHasCRDTState, http.StatusConflict, "page_has_crdt_state", "page is in realtime collaboration; write through the collaboration websocket"},
+	{service.ErrCrossTeamFolderLink, http.StatusBadRequest, "invalid_input", "folder and page must belong to the same team"},
+	{service.ErrTeamNotFound, http.StatusNotFound, errCodeNotFound, "team not found"},
+	{service.ErrInviteNotFound, http.StatusNotFound, errCodeNotFound, "invite not found"},
+	{service.ErrInviteTokenExpired, http.StatusGone, "invite_token_expired", "invite token has expired"},
+	{service.ErrInviteNotPending, http.StatusConflict, "invite_not_pending", "invite is not pending"},
+	{service.ErrInviteEmailMismatch, http.StatusBadRequest, "invite_email_mismatch", "invite email does not match account email"},
+	{service.ErrEmailNotVerified, http.StatusForbidden, "email_not_verified", "email must be verified for this action"},
+	{service.ErrCannotModifyOwner, http.StatusBadRequest, "invalid_input", "cannot modify the team owner via this endpoint"},
+}
+
 // writeServiceError maps a service-layer error to the canonical HTTP
-// response. Unknown errors are logged at error level — using the
-// request-scoped logger from ctx, so request_id / trace_id / user_id are
-// attached — and returned as internal_error so callers never see DB
-// internals.
+// response via the serviceErrorMappings table. Unknown errors are
+// logged at error level — using the request-scoped logger from ctx,
+// so request_id / trace_id / user_id are attached — and returned as
+// internal_error so callers never see DB internals.
 func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
-	switch {
-	case errors.Is(err, service.ErrInvalidInput):
-		writeError(w, http.StatusBadRequest, "invalid_input", "request payload failed validation")
-	case errors.Is(err, service.ErrInvalidCredentials):
-		writeError(w, http.StatusUnauthorized, "invalid_credentials", "email or password is incorrect")
-	case errors.Is(err, service.ErrEmailInUse):
-		writeError(w, http.StatusConflict, "email_in_use", "an account with this email already exists")
-	case errors.Is(err, service.ErrSessionNotFound):
-		writeError(w, http.StatusUnauthorized, "unauthorized", "session expired or missing")
-	case errors.Is(err, service.ErrOAuthNotConfigured):
-		writeError(w, http.StatusServiceUnavailable, "oauth_not_configured", "Google sign-in is not configured")
-	case errors.Is(err, service.ErrInvalidOAuthState):
-		writeError(w, http.StatusBadRequest, "oauth_state_invalid", "OAuth state is invalid or expired")
-	case errors.Is(err, service.ErrGoogleEmailNotVerified):
-		writeError(w, http.StatusForbidden, "email_not_verified", "Google account email must be verified")
-	case errors.Is(err, service.ErrVerificationTokenInvalid):
-		writeError(w, http.StatusGone, "verification_token_invalid", "verification token is invalid")
-	case errors.Is(err, service.ErrVerificationTokenExpired):
-		writeError(w, http.StatusGone, "verification_token_expired", "verification token has expired")
-	case errors.Is(err, service.ErrVerificationTokenConsumed):
-		writeError(w, http.StatusGone, "verification_token_consumed", "verification token already used")
-	case errors.Is(err, service.ErrCategoryNotFound):
-		writeError(w, http.StatusNotFound, errCodeNotFound, "category not found")
-	case errors.Is(err, service.ErrCategorySlugInUse):
-		writeError(w, http.StatusConflict, "slug_in_use", "category slug already in use")
-	case errors.Is(err, service.ErrTemplateNotFound):
-		writeError(w, http.StatusNotFound, errCodeNotFound, "template not found")
-	case errors.Is(err, service.ErrTemplateSlugInUse):
-		writeError(w, http.StatusConflict, "slug_in_use", "template slug already in use")
-	case errors.Is(err, service.ErrForbidden):
-		writeError(w, http.StatusForbidden, "forbidden", "you do not have permission for this resource")
-	case errors.Is(err, service.ErrPageNotFound):
-		writeError(w, http.StatusNotFound, errCodeNotFound, "page not found")
-	case errors.Is(err, service.ErrFolderNotFound):
-		writeError(w, http.StatusNotFound, errCodeNotFound, "folder not found")
-	case errors.Is(err, service.ErrPageDataVersionDowngrade):
-		writeError(w, http.StatusBadRequest, "page_data_version_downgrade", "pageDataVersion must be >= current version")
-	case errors.Is(err, service.ErrPublishSlugInUse):
-		writeError(w, http.StatusConflict, "slug_in_use", "publish slug is held by another active page")
-	case errors.Is(err, service.ErrPageHasCRDTState):
-		writeError(w, http.StatusConflict, "page_has_crdt_state", "page is in realtime collaboration; write through the collaboration websocket")
-	case errors.Is(err, service.ErrCrossTeamFolderLink):
-		writeError(w, http.StatusBadRequest, "invalid_input", "folder and page must belong to the same team")
-	case errors.Is(err, service.ErrTeamNotFound):
-		writeError(w, http.StatusNotFound, errCodeNotFound, "team not found")
-	case errors.Is(err, service.ErrInviteNotFound):
-		writeError(w, http.StatusNotFound, errCodeNotFound, "invite not found")
-	case errors.Is(err, service.ErrInviteTokenExpired):
-		writeError(w, http.StatusGone, "invite_token_expired", "invite token has expired")
-	case errors.Is(err, service.ErrInviteNotPending):
-		writeError(w, http.StatusConflict, "invite_not_pending", "invite is not pending")
-	case errors.Is(err, service.ErrInviteEmailMismatch):
-		writeError(w, http.StatusBadRequest, "invite_email_mismatch", "invite email does not match account email")
-	case errors.Is(err, service.ErrEmailNotVerified):
-		writeError(w, http.StatusForbidden, "email_not_verified", "email must be verified for this action")
-	case errors.Is(err, service.ErrCannotModifyOwner):
-		writeError(w, http.StatusBadRequest, "invalid_input", "cannot modify the team owner via this endpoint")
-	default:
-		// slog.Default's handler is the ContextHandler installed in
-		// NewLogger, so request_id / trace_id / user_id attached to ctx
-		// flow into this log line automatically.
-		slog.Default().ErrorContext(r.Context(), "unhandled service error", slog.Any("error", err))
-		writeError(w, http.StatusInternalServerError, "internal_error", "an unexpected error occurred")
+	for _, m := range serviceErrorMappings {
+		if errors.Is(err, m.err) {
+			writeError(w, m.status, m.code, m.message)
+			return
+		}
 	}
+	// slog.Default's handler is the ContextHandler installed in
+	// NewLogger, so request_id / trace_id / user_id attached to ctx
+	// flow into this log line automatically.
+	slog.Default().ErrorContext(r.Context(), "unhandled service error", slog.Any("error", err))
+	writeError(w, http.StatusInternalServerError, "internal_error", "an unexpected error occurred")
 }
 
 // ----- OpenAPI response bodies -----

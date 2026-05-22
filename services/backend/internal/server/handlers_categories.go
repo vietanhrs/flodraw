@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -96,6 +95,3 @@ func parseUUIDParam(w http.ResponseWriter, r *http.Request, name string) (uuid.U
 	}
 	return id, true
 }
-
-// Ensure encoding/json is used (handler shares it for marshalling).
-var _ = json.RawMessage(nil)

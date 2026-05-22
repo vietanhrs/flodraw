@@ -154,7 +154,9 @@ func TestSessionRepo_LifeCycle(t *testing.T) {
 	must.NoError(err)
 	is.Equal(created.ID, got.ID)
 
-	must.NoError(sessions.RevokeSession(context.Background(), pool, created.ID, time.Now().UTC()))
+	revoked, err := sessions.RevokeSession(context.Background(), pool, created.ID, time.Now().UTC())
+	must.NoError(err)
+	is.True(revoked, "first revoke against an active session must report true")
 	_, err = sessions.GetSessionByTokenHash(context.Background(), pool, hash)
 	is.ErrorIs(err, repository.ErrNotFound, "revoked sessions must not be returned")
 }

@@ -181,21 +181,17 @@ func (s *Server) handlePublishPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Publish is one of two endpoints (along with /duplicate) where the
+	// request body is OPTIONAL — POSTing with no body just publishes
+	// the current state. Always try to decode; io.EOF means an empty
+	// body and leaves the request struct at its zero values. Any other
+	// error (malformed JSON, body over cap, trailing junk) goes through
+	// the central decoder-error mapper so an oversized payload returns
+	// 413 here just like on every other handler.
 	var req publishPageRequest
-	if r.ContentLength != 0 {
-		if err := decodeJSONLimited(r, &req, bodyCapLarge); err != nil {
-			// io.EOF is the "client sent an empty body even though
-			// ContentLength != 0" case — treat as no body, all
-			// fields stay at their zero values. Every other error
-			// (malformed JSON, body over cap, trailing junk) goes
-			// through the central decoder-error mapper so a
-			// too-large payload surfaces as 413 here just like on
-			// every other handler.
-			if !errors.Is(err, io.EOF) {
-				writeDecodeError(w, err)
-				return
-			}
-		}
+	if err := decodeJSONLimited(r, &req, bodyCapLarge); err != nil && !errors.Is(err, io.EOF) {
+		writeDecodeError(w, err)
+		return
 	}
 	var collaborationUpdate []byte
 	if req.CollaborationUpdate != "" {
