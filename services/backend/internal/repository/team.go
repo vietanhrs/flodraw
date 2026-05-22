@@ -53,6 +53,14 @@ type TeamInvite struct {
 	UpdatedAt   time.Time
 }
 
+// IncomingTeamInvite is a pending invite addressed to the current user's
+// email, joined with the target team so clients can render where the invite
+// will take them without having the raw invite token.
+type IncomingTeamInvite struct {
+	Invite TeamInvite
+	Team   Team
+}
+
 // TeamRepo persists rows in teams, team_members, and team_invites.
 type TeamRepo struct{}
 
@@ -389,6 +397,42 @@ ORDER BY created_at DESC`
 		out = append(out, t)
 	}
 	return out, rows.Err()
+}
+
+// ListPendingIncomingInvites returns non-expired pending invites addressed
+// to the given email. Raw invite tokens are intentionally not stored, so
+// authenticated clients accept these by invite id instead.
+func (r *TeamRepo) ListPendingIncomingInvites(ctx context.Context, q Querier, email string) ([]IncomingTeamInvite, error) {
+	const sql = `
+SELECT
+  ti.id, ti.team_id, ti.email, ti.role, ti.status, ti.token_hash, ti.invited_by, ti.accepted_by,
+  ti.expires_at, ti.accepted_at, ti.declined_at, ti.cancelled_at, ti.last_sent_at, ti.created_at, ti.updated_at,
+  t.id, t.name, t.owner_user_id, t.created_by
+FROM team_invites ti
+JOIN teams t ON t.id = ti.team_id
+WHERE ti.email = $1 AND ti.status = 'pending' AND ti.expires_at > now()
+ORDER BY ti.created_at DESC`
+	rows, err := q.Query(ctx, sql, email)
+	if err != nil {
+		return nil, fmt.Errorf("list incoming invites: %w", err)
+	}
+	defer rows.Close()
+	out := make([]IncomingTeamInvite, 0)
+	for rows.Next() {
+		var item IncomingTeamInvite
+		if err := rows.Scan(
+			&item.Invite.ID, &item.Invite.TeamID, &item.Invite.Email, &item.Invite.Role, &item.Invite.Status, &item.Invite.TokenHash, &item.Invite.InvitedBy, &item.Invite.AcceptedBy,
+			&item.Invite.ExpiresAt, &item.Invite.AcceptedAt, &item.Invite.DeclinedAt, &item.Invite.CancelledAt, &item.Invite.LastSentAt, &item.Invite.CreatedAt, &item.Invite.UpdatedAt,
+			&item.Team.ID, &item.Team.Name, &item.Team.OwnerUserID, &item.Team.CreatedBy,
+		); err != nil {
+			return nil, fmt.Errorf("scan incoming invite: %w", err)
+		}
+		out = append(out, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate incoming invites: %w", err)
+	}
+	return out, nil
 }
 
 // MarkInviteAccepted flips the invite to status='accepted' and stamps

@@ -98,3 +98,8 @@ export interface TeamInvite {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface IncomingTeamInvite {
+  invite: TeamInvite;
+  team: Team;
+}
