@@ -752,20 +752,32 @@ func (s *PageService) validateFolderLinks(ctx context.Context, ids []uuid.UUID, 
 	return out, nil
 }
 
+// collectUsers loads the users referenced by the given ids in ONE DB
+// round-trip. Used to hydrate created_by / updated_by on PageSummary
+// responses; the prior per-id GetUserByID loop was N+1 (one query per
+// distinct author across a /v1/pages response). Missing ids are
+// silently skipped so the caller can still render the page with an
+// empty user shell when the author row has been deleted.
 func (s *PageService) collectUsers(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]repository.User, error) {
-	out := make(map[uuid.UUID]repository.User, len(ids))
+	if len(ids) == 0 {
+		return map[uuid.UUID]repository.User{}, nil
+	}
+	seen := make(map[uuid.UUID]struct{}, len(ids))
+	unique := make([]uuid.UUID, 0, len(ids))
 	for _, id := range ids {
-		if _, ok := out[id]; ok {
+		if _, ok := seen[id]; ok {
 			continue
 		}
-		u, err := s.users.GetUserByID(ctx, s.pool, id)
-		if err != nil {
-			if errors.Is(err, repository.ErrNotFound) {
-				continue
-			}
-			return nil, fmt.Errorf("load user %s: %w", id, err)
-		}
-		out[id] = u
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	users, err := s.users.GetUsersByIDs(ctx, s.pool, unique)
+	if err != nil {
+		return nil, fmt.Errorf("load users: %w", err)
+	}
+	out := make(map[uuid.UUID]repository.User, len(users))
+	for _, u := range users {
+		out[u.ID] = u
 	}
 	return out, nil
 }
