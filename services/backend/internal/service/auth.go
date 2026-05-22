@@ -30,13 +30,15 @@ import (
 // callers block on Acquire bounded by the request ctx and bail out
 // cleanly if the timeout fires.
 type AuthService struct {
-	cfg      *config.Config
-	logger   *slog.Logger
-	pool     *pgxpool.Pool
-	users    *repository.UserRepo
-	teams    *repository.TeamRepo
-	sessions *repository.SessionRepo
-	verifs   *repository.EmailVerificationRepo
+	cfg         *config.Config
+	logger      *slog.Logger
+	pool        *pgxpool.Pool
+	users       *repository.UserRepo
+	identities  *repository.UserIdentityRepo
+	teams       *repository.TeamRepo
+	sessions    *repository.SessionRepo
+	verifs      *repository.EmailVerificationRepo
+	oauthStates *repository.OAuthStateRepo
 	// inviteLookup is wired by SetInviteLookup after construction to
 	// break the AuthService ↔ TeamService cycle. Stored atomically so
 	// the publish from setup-time main and the loads from request-time
@@ -44,6 +46,7 @@ type AuthService struct {
 	// the holder is nil and Signup ignores any invite claim.
 	inviteLookup atomic.Pointer[inviteLookupHolder]
 	csrf         *auth.CSRF
+	googleOAuth  GoogleOAuthProvider
 	hashParams   auth.HashParams
 	hashSem      *semaphore.Weighted
 }
@@ -60,6 +63,7 @@ type inviteLookupHolder struct {
 // on the full team service. The team service implements this interface.
 type InviteLookup interface {
 	ValidateInviteForSignup(ctx context.Context, rawToken, signupEmail string) (*repository.TeamInvite, error)
+	AcceptInviteByHash(ctx context.Context, q repository.Querier, tokenHash string, userID uuid.UUID, now time.Time) (*repository.Team, error)
 }
 
 // NewAuthService wires repository and primitive dependencies.
@@ -68,9 +72,11 @@ func NewAuthService(
 	logger *slog.Logger,
 	pool *pgxpool.Pool,
 	users *repository.UserRepo,
+	identities *repository.UserIdentityRepo,
 	teams *repository.TeamRepo,
 	sessions *repository.SessionRepo,
 	verifs *repository.EmailVerificationRepo,
+	oauthStates *repository.OAuthStateRepo,
 	csrf *auth.CSRF,
 ) *AuthService {
 	concurrency := cfg.Auth.Argon2.HashConcurrency
@@ -81,14 +87,17 @@ func NewAuthService(
 		concurrency = 1
 	}
 	return &AuthService{
-		cfg:      cfg,
-		logger:   logger,
-		pool:     pool,
-		users:    users,
-		teams:    teams,
-		sessions: sessions,
-		verifs:   verifs,
-		csrf:     csrf,
+		cfg:         cfg,
+		logger:      logger,
+		pool:        pool,
+		users:       users,
+		identities:  identities,
+		teams:       teams,
+		sessions:    sessions,
+		verifs:      verifs,
+		oauthStates: oauthStates,
+		csrf:        csrf,
+		googleOAuth: NewDefaultGoogleOAuthProvider(cfg.Auth.Google),
 		hashParams: auth.HashParams{
 			MemoryKiB:   cfg.Auth.Argon2.MemoryKiB,
 			Iterations:  cfg.Auth.Argon2.Iterations,
@@ -98,6 +107,12 @@ func NewAuthService(
 		},
 		hashSem: semaphore.NewWeighted(int64(concurrency)),
 	}
+}
+
+// SetGoogleOAuthProvider replaces the Google provider. Tests use this to avoid
+// network calls; production uses the default provider created from config.
+func (s *AuthService) SetGoogleOAuthProvider(provider GoogleOAuthProvider) {
+	s.googleOAuth = provider
 }
 
 // hashPassword wraps auth.HashPassword in the semaphore so concurrent

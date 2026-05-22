@@ -51,14 +51,32 @@ type DatabaseConfig struct {
 // the CSRF signing secret. The CSRF secret is required at startup; sessions
 // will not function without it.
 type AuthConfig struct {
-	CSRFSecret       string        `mapstructure:"csrf-secret"`
-	SessionTTL       time.Duration `mapstructure:"session-ttl"`
-	VerificationTTL  time.Duration `mapstructure:"verification-ttl"`
-	InviteTTL        time.Duration `mapstructure:"invite-ttl"`
-	PasswordMinLen   int           `mapstructure:"password-min-len"`
-	Cookie           CookieConfig  `mapstructure:"cookie"`
-	PersonalTeamName string        `mapstructure:"personal-team-name"`
-	Argon2           Argon2Config  `mapstructure:"argon2"`
+	CSRFSecret       string            `mapstructure:"csrf-secret"`
+	SessionTTL       time.Duration     `mapstructure:"session-ttl"`
+	VerificationTTL  time.Duration     `mapstructure:"verification-ttl"`
+	InviteTTL        time.Duration     `mapstructure:"invite-ttl"`
+	PasswordMinLen   int               `mapstructure:"password-min-len"`
+	Cookie           CookieConfig      `mapstructure:"cookie"`
+	Google           GoogleOAuthConfig `mapstructure:"google"`
+	PersonalTeamName string            `mapstructure:"personal-team-name"`
+	Argon2           Argon2Config      `mapstructure:"argon2"`
+}
+
+// GoogleOAuthConfig configures the Google OAuth code flow. ClientID,
+// ClientSecret, and RedirectURL must be set together to enable the routes.
+type GoogleOAuthConfig struct {
+	ClientID             string        `mapstructure:"client-id"`
+	ClientSecret         string        `mapstructure:"client-secret"`
+	RedirectURL          string        `mapstructure:"redirect-url"`
+	AllowedReturnOrigins string        `mapstructure:"allowed-return-origins"`
+	StateTTL             time.Duration `mapstructure:"state-ttl"`
+}
+
+// Enabled reports whether Google OAuth has enough config to run.
+func (c GoogleOAuthConfig) Enabled() bool {
+	return strings.TrimSpace(c.ClientID) != "" &&
+		strings.TrimSpace(c.ClientSecret) != "" &&
+		strings.TrimSpace(c.RedirectURL) != ""
 }
 
 // CookieConfig configures the session cookie. SameSite accepts "lax",
@@ -136,6 +154,7 @@ func setDefaults() {
 	viper.SetDefault("auth.verification-ttl", 24*time.Hour)
 	viper.SetDefault("auth.invite-ttl", 7*24*time.Hour)
 	viper.SetDefault("auth.password-min-len", 8)
+	viper.SetDefault("auth.google.state-ttl", 10*time.Minute)
 	viper.SetDefault("auth.personal-team-name", "Personal")
 	viper.SetDefault("auth.cookie.name", "flodraw_session")
 	viper.SetDefault("auth.cookie.path", "/")
@@ -188,6 +207,15 @@ func (c *Config) validate() error {
 	}
 	if c.Auth.PasswordMinLen < 8 {
 		return fmt.Errorf("auth.password-min-len must be at least 8")
+	}
+	googleConfigured := strings.TrimSpace(c.Auth.Google.ClientID) != "" ||
+		strings.TrimSpace(c.Auth.Google.ClientSecret) != "" ||
+		strings.TrimSpace(c.Auth.Google.RedirectURL) != ""
+	if googleConfigured && !c.Auth.Google.Enabled() {
+		return fmt.Errorf("auth.google.client-id, client-secret, and redirect-url must be set together")
+	}
+	if c.Auth.Google.StateTTL <= 0 {
+		return fmt.Errorf("auth.google.state-ttl must be positive")
 	}
 	if c.Auth.Argon2.HashConcurrency < 1 {
 		return fmt.Errorf("auth.argon2.hash-concurrency must be >= 1")

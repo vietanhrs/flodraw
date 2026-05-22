@@ -125,10 +125,16 @@ func registerAuthGraph(injector do.Injector) {
 		return auth.NewCSRF(cfg.Auth.CSRFSecret), nil
 	})
 	do.Provide(injector, func(_ do.Injector) (*repository.UserRepo, error) { return repository.NewUserRepo(), nil })
+	do.Provide(injector, func(_ do.Injector) (*repository.UserIdentityRepo, error) {
+		return repository.NewUserIdentityRepo(), nil
+	})
 	do.Provide(injector, func(_ do.Injector) (*repository.SessionRepo, error) { return repository.NewSessionRepo(), nil })
 	do.Provide(injector, func(_ do.Injector) (*repository.TeamRepo, error) { return repository.NewTeamRepo(), nil })
 	do.Provide(injector, func(_ do.Injector) (*repository.EmailVerificationRepo, error) {
 		return repository.NewEmailVerificationRepo(), nil
+	})
+	do.Provide(injector, func(_ do.Injector) (*repository.OAuthStateRepo, error) {
+		return repository.NewOAuthStateRepo(), nil
 	})
 	do.Provide(injector, func(_ do.Injector) (*repository.CategoryRepo, error) { return repository.NewCategoryRepo(), nil })
 	do.Provide(injector, func(_ do.Injector) (*repository.TemplateRepo, error) { return repository.NewTemplateRepo(), nil })
@@ -167,9 +173,11 @@ func registerAuthGraph(injector do.Injector) {
 			do.MustInvoke[*slog.Logger](i),
 			do.MustInvoke[*pgxpool.Pool](i),
 			do.MustInvoke[*repository.UserRepo](i),
+			do.MustInvoke[*repository.UserIdentityRepo](i),
 			do.MustInvoke[*repository.TeamRepo](i),
 			do.MustInvoke[*repository.SessionRepo](i),
 			do.MustInvoke[*repository.EmailVerificationRepo](i),
+			do.MustInvoke[*repository.OAuthStateRepo](i),
 			do.MustInvoke[*auth.CSRF](i),
 		), nil
 	})

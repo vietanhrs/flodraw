@@ -47,6 +47,12 @@ func writeServiceError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusConflict, "email_in_use", "an account with this email already exists")
 	case errors.Is(err, service.ErrSessionNotFound):
 		writeError(w, http.StatusUnauthorized, "unauthorized", "session expired or missing")
+	case errors.Is(err, service.ErrOAuthNotConfigured):
+		writeError(w, http.StatusServiceUnavailable, "oauth_not_configured", "Google sign-in is not configured")
+	case errors.Is(err, service.ErrInvalidOAuthState):
+		writeError(w, http.StatusBadRequest, "oauth_state_invalid", "OAuth state is invalid or expired")
+	case errors.Is(err, service.ErrGoogleEmailNotVerified):
+		writeError(w, http.StatusForbidden, "email_not_verified", "Google account email must be verified")
 	case errors.Is(err, service.ErrVerificationTokenInvalid):
 		writeError(w, http.StatusGone, "verification_token_invalid", "verification token is invalid")
 	case errors.Is(err, service.ErrVerificationTokenExpired):

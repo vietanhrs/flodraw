@@ -25,6 +25,18 @@ var ErrInvalidInput = errors.New("invalid input")
 // references a session that does not exist, is revoked, or is expired.
 var ErrSessionNotFound = errors.New("session not found")
 
+// ErrOAuthNotConfigured is returned when an OAuth route is hit before the
+// provider credentials are configured.
+var ErrOAuthNotConfigured = errors.New("oauth not configured")
+
+// ErrInvalidOAuthState is returned for missing, expired, consumed, or
+// otherwise invalid OAuth callback state.
+var ErrInvalidOAuthState = errors.New("invalid oauth state")
+
+// ErrGoogleEmailNotVerified is returned when Google does not assert a verified
+// email address for the authenticated identity.
+var ErrGoogleEmailNotVerified = errors.New("google email not verified")
+
 // ErrVerificationTokenInvalid is returned by ConfirmEmailVerification when
 // the token is unknown.
 var ErrVerificationTokenInvalid = errors.New("verification token invalid")

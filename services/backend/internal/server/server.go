@@ -7,7 +7,6 @@
 package server
 
 import (
-	"encoding/json"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -72,8 +71,8 @@ func (s *Server) Mount(r chi.Router) {
 		// Public auth routes — no session required, no CSRF.
 		r.Post("/auth/signup", s.handleSignup)
 		r.Post("/auth/login", s.handleLogin)
-		r.Get("/auth/google/start", notImplemented)
-		r.Get("/auth/google/callback", notImplemented)
+		r.Get("/auth/google/start", s.handleGoogleStart)
+		r.Get("/auth/google/callback", s.handleGoogleCallback)
 		r.Post("/auth/email/verification/confirm", s.handleConfirmEmailVerification)
 
 		// Public-by-token route (no session, payload carries authz).
@@ -204,10 +203,4 @@ func splitOrigins(raw string) []string {
 		}
 	}
 	return out
-}
-
-func notImplemented(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusNotImplemented)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": "not_implemented"})
 }

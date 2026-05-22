@@ -8,6 +8,26 @@ import {
   setStoredCsrfToken,
 } from './http'
 
+export interface GoogleStartOptions {
+  returnTo?: string
+  inviteToken?: string | null
+}
+
+export const googleStartUrl = ({
+  returnTo,
+  inviteToken,
+}: GoogleStartOptions = {}) => {
+  const params = new URLSearchParams()
+  if (returnTo) params.set('returnTo', returnTo)
+  if (inviteToken) params.set('inviteToken', inviteToken)
+  const query = params.toString()
+  return `/v1/auth/google/start${query ? `?${query}` : ''}`
+}
+
+export const startGoogleSignIn = (options: GoogleStartOptions = {}) => {
+  window.location.assign(googleStartUrl(options))
+}
+
 export const authService = (client: AxiosInstance = apiClient) => {
   const csrf = async () => {
     const { data } = await client.get<{ token: string }>('/auth/csrf')

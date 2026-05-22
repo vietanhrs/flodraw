@@ -3,15 +3,17 @@ import { useState } from 'react'
 import {
   authService,
   errorMessageForCode,
+  startGoogleSignIn,
   toApiError,
   useSessionStore,
 } from '@flodraw/contracts'
 import { LoginScreen, type LoginFormValues } from '@flodraw/ui'
 import { useSWRConfig } from 'swr'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 
 export const LoginPage = () => {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { mutate } = useSWRConfig()
   const setSession = useSessionStore((state) => state.setSession)
   const existingUser = useSessionStore((state) => state.user)
@@ -19,7 +21,11 @@ export const LoginPage = () => {
     email: '',
     password: '',
   })
-  const [error, setError] = useState('')
+  const [error, setError] = useState(() =>
+    searchParams.get('error')
+      ? errorMessageForCode(searchParams.get('error') ?? '')
+      : '',
+  )
   const [isSubmitting, setSubmitting] = useState(false)
 
   if (existingUser) return <Navigate to="/pages" replace />
@@ -49,6 +55,12 @@ export const LoginPage = () => {
       }}
       isSubmitting={isSubmitting}
       error={error}
+      onGoogle={() => {
+        startGoogleSignIn({
+          returnTo: new URL('/pages', window.location.origin).toString(),
+          inviteToken: searchParams.get('inviteToken'),
+        })
+      }}
     />
   )
 }

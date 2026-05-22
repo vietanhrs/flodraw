@@ -55,6 +55,17 @@ CREATE TABLE email_verification_tokens (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE TABLE oauth_states (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  provider TEXT NOT NULL,
+  state_hash TEXT NOT NULL UNIQUE,
+  return_url TEXT NOT NULL,
+  invite_token_hash TEXT,
+  expires_at TIMESTAMPTZ NOT NULL,
+  consumed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE admins (
   user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -233,6 +244,8 @@ Presence can be served from in-memory room state for live UX. The table is only 
 ```sql
 CREATE INDEX idx_sessions_user_expires ON sessions(user_id, expires_at);
 CREATE INDEX idx_email_verification_tokens_user ON email_verification_tokens(user_id, expires_at);
+CREATE INDEX idx_oauth_states_provider_state ON oauth_states(provider, state_hash);
+CREATE INDEX idx_oauth_states_expires ON oauth_states(expires_at);
 CREATE INDEX idx_team_members_user ON team_members(user_id);
 CREATE INDEX idx_team_invites_email ON team_invites(email);
 CREATE UNIQUE INDEX idx_team_invites_open_email ON team_invites(team_id, email) WHERE status = 'pending';

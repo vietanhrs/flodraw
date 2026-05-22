@@ -102,6 +102,13 @@ paths:
       security: []
       summary: Start Google OAuth
       parameters:
+        - name: returnTo
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uri
+          description: Absolute web or admin URL to return to after login. The origin must be allowlisted by backend config.
         - name: inviteToken
           in: query
           required: false
