@@ -53,12 +53,19 @@ const (
 	MemberAlreadyExists
 )
 
-// InviteOutcome is the result of POST /v1/teams/{id}/members. RawToken is
-// returned only when an invite row was created or refreshed; dev/test use
-// it to drive the accept/decline endpoints until a mailer is wired in.
+// InviteOutcome is the result of POST /v1/teams/{id}/members.
+//
+// RawToken is a DEV/TEST hook only: it's the un-hashed invite token,
+// populated when an invite row was created or refreshed so tests can
+// drive the accept/decline endpoints without round-tripping through a
+// mailbox. When the production mailer ships, the token will leave via
+// email and this field will stop being populated on the wire. No HTTP
+// handler ever returns RawToken to clients — handlers consume it for
+// the mailer (when one exists) and discard it otherwise.
 type InviteOutcome struct {
-	Kind     InviteOutcomeKind
-	Invite   *repository.TeamInvite
+	Kind   InviteOutcomeKind
+	Invite *repository.TeamInvite
+	// RawToken — see struct docstring; not for client responses.
 	RawToken string
 }
 

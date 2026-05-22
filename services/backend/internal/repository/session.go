@@ -56,12 +56,17 @@ WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()`
 	return s, nil
 }
 
-// RevokeSession marks the session revoked. No-op if already revoked or gone.
-func (r *SessionRepo) RevokeSession(ctx context.Context, q Querier, id uuid.UUID, at time.Time) error {
+// RevokeSession marks the session revoked. Returns (true, nil) when an
+// active session was revoked, (false, nil) when the row was already
+// revoked / missing — the operation is idempotent, but the caller may
+// want to log the distinction (session-fixation attempts and ordinary
+// repeat logouts both surface as no-ops, and the count is worth
+// telemetering).
+func (r *SessionRepo) RevokeSession(ctx context.Context, q Querier, id uuid.UUID, at time.Time) (bool, error) {
 	const sql = `UPDATE sessions SET revoked_at = $2 WHERE id = $1 AND revoked_at IS NULL`
-	_, err := q.Exec(ctx, sql, id, at)
+	tag, err := q.Exec(ctx, sql, id, at)
 	if err != nil {
-		return fmt.Errorf("revoke session: %w", err)
+		return false, fmt.Errorf("revoke session: %w", err)
 	}
-	return nil
+	return tag.RowsAffected() > 0, nil
 }

@@ -6,7 +6,13 @@ import (
 	"strings"
 
 	"github.com/vietanhrs/flodraw/services/backend/internal/auth"
+	"github.com/vietanhrs/flodraw/services/backend/internal/httputil"
 )
+
+// corsPreflightMaxAge caps how long the browser may cache a successful
+// preflight response. 5 minutes matches the upper bound most browsers
+// honor; longer values are silently capped client-side anyway.
+const corsPreflightMaxAge = 5 * 60 // seconds
 
 // corsMiddleware allows credentialed requests from the configured public app
 // origin and any additional comma-separated origins. Cookie-auth across
@@ -14,7 +20,7 @@ import (
 // Access-Control-Allow-Origin; the request Origin is echoed only when it
 // matches an allowlisted entry.
 func (s *Server) corsMiddleware() func(http.Handler) http.Handler {
-	allowed := splitOrigins(s.cfg.HTTP.PublicOrigin)
+	allowed := httputil.SplitOrigins(s.cfg.HTTP.PublicOrigin)
 	allowedHeaders := strings.Join([]string{
 		"Content-Type",
 		auth.CSRFHeaderName,
@@ -28,7 +34,6 @@ func (s *Server) corsMiddleware() func(http.Handler) http.Handler {
 		http.MethodDelete,
 		http.MethodOptions,
 	}, ", ")
-	const preflightMaxAge = 300 // seconds
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -42,7 +47,7 @@ func (s *Server) corsMiddleware() func(http.Handler) http.Handler {
 				if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
 					h.Set("Access-Control-Allow-Methods", allowedMethods)
 					h.Set("Access-Control-Allow-Headers", allowedHeaders)
-					h.Set("Access-Control-Max-Age", strconv.Itoa(preflightMaxAge))
+					h.Set("Access-Control-Max-Age", strconv.Itoa(corsPreflightMaxAge))
 					h.Add("Vary", "Access-Control-Request-Method")
 					h.Add("Vary", "Access-Control-Request-Headers")
 					w.WriteHeader(http.StatusNoContent)
@@ -52,17 +57,6 @@ func (s *Server) corsMiddleware() func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
-}
-
-func splitOrigins(raw string) []string {
-	parts := strings.Split(raw, ",")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		if t := strings.TrimSpace(p); t != "" {
-			out = append(out, t)
-		}
-	}
-	return out
 }
 
 func originAllowed(origin string, allowed []string) bool {

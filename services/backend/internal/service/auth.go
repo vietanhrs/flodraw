@@ -201,12 +201,19 @@ type SignupInput struct {
 }
 
 // SignupResult bundles the outcome of a successful signup.
+//
+// VerificationToken is a DEV/TEST hook only: when a mailer ships,
+// production will deliver the token by email and stop populating this
+// field on the wire. Today no HTTP handler returns it in the response —
+// handlers ignore the field and tests read it directly via the service
+// call. Do NOT add it to any client-facing schema.
 type SignupResult struct {
-	User              repository.User
-	Teams             []repository.UserTeam
-	SessionToken      string
-	SessionExpiresAt  time.Time
-	VerificationToken string // raw token, surfaced to caller so dev/test can confirm
+	User             repository.User
+	Teams            []repository.UserTeam
+	SessionToken     string
+	SessionExpiresAt time.Time
+	// VerificationToken — see struct docstring; not for client responses.
+	VerificationToken string
 }
 
 // Signup creates a user + personal team + first session in one transaction.
@@ -456,9 +463,24 @@ func (s *AuthService) LookupSession(ctx context.Context, rawToken string) (repos
 	return sess, user, nil
 }
 
-// Logout revokes the session by id. It is intentionally idempotent.
+// Logout revokes the session by id. It is intentionally idempotent — a
+// repeated logout against an already-revoked session is not an error,
+// but the distinction is emitted in the logs so a steady stream of
+// "no-op" logouts (which can indicate session-fixation probes or a
+// buggy client clicking logout twice) shows up in telemetry.
 func (s *AuthService) Logout(ctx context.Context, sessionID uuid.UUID) error {
-	return s.sessions.RevokeSession(ctx, s.pool, sessionID, time.Now().UTC())
+	revoked, err := s.sessions.RevokeSession(ctx, s.pool, sessionID, time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	if revoked {
+		s.logger.InfoContext(ctx, "session revoked",
+			slog.String("session_id", sessionID.String()))
+	} else {
+		s.logger.InfoContext(ctx, "session logout no-op (already revoked or missing)",
+			slog.String("session_id", sessionID.String()))
+	}
+	return nil
 }
 
 // IssueCSRF returns a CSRF token bound to the given session id.
