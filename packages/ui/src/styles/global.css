@@ -343,6 +343,17 @@ textarea {
   max-width: 440px;
 }
 
+.fd-state__loading-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.fd-state__loading-row .fd-state__title {
+  margin-bottom: 0;
+}
+
 .fd-state__title {
   margin: 0 0 10px;
   color: var(--grn-color-shade13);

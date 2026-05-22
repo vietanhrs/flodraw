@@ -1,4 +1,10 @@
-import { IconDuplicate, IconTrash, Text, TextButton } from "@flodesk/grain";
+import {
+  Button,
+  IconDuplicate,
+  IconTrash,
+  Text,
+  TextButton,
+} from "@flodesk/grain";
 import { useNavigate } from "react-router-dom";
 
 import type { PageSummary } from "@src/types/api";
@@ -56,6 +62,7 @@ export const PageCard = ({
               title={page.title + " preview"}
               srcDoc={page.previewHtml}
               sandbox=""
+              scrolling="no"
               tabIndex={-1}
               aria-hidden="true"
             />
@@ -67,9 +74,13 @@ export const PageCard = ({
         </button>
         {canEdit ? (
           <div className="page-card__tools" aria-label="Page actions">
-            <TextButton type="button" onClick={openPage}>
+            <Button
+              type="button"
+              onClick={openPage}
+              style={{ backgroundColor: "white" }}
+            >
               Edit
-            </TextButton>
+            </Button>
             <button
               type="button"
               className="page-card__icon-action"
