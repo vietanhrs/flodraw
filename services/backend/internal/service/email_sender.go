@@ -34,8 +34,10 @@ type verificationEmailJob struct {
 	rawToken    string
 }
 
+// ErrEmailQueueFull is returned when the verification email delivery queue is full.
 var ErrEmailQueueFull = errors.New("email delivery queue full")
 
+// NewVerificationEmailSender creates a queued verification email sender.
 func NewVerificationEmailSender(cfg *config.Config, logger *slog.Logger) VerificationEmailSender {
 	s := &verificationEmailSender{
 		cfg: cfg, logger: logger,
@@ -112,7 +114,9 @@ func sendMail(ctx context.Context, addr, host string, auth smtp.Auth, from strin
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
+	defer func() {
+		_ = conn.Close()
+	}()
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
 	}
@@ -121,7 +125,9 @@ func sendMail(ctx context.Context, addr, host string, auth smtp.Auth, from strin
 	if err != nil {
 		return err
 	}
-	defer c.Close()
+	defer func() {
+		_ = c.Close()
+	}()
 
 	if ok, _ := c.Extension("STARTTLS"); ok {
 		if err := c.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
