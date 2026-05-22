@@ -97,6 +97,37 @@ func (r *UserRepo) GetUserByID(ctx context.Context, q Querier, id uuid.UUID) (Us
 	return u, nil
 }
 
+// GetUsersByIDs returns users matching the given ids in a single round
+// trip. Missing ids are silently skipped — callers that need an
+// existence check should compare len(returned) against len(input).
+//
+// Pages list rendering in PageService.collectUsers used to call
+// GetUserByID once per distinct created_by / updated_by, which is
+// O(N) round-trips per /v1/pages response. Batching via `id = ANY($1)`
+// collapses that to one query.
+func (r *UserRepo) GetUsersByIDs(ctx context.Context, q Querier, ids []uuid.UUID) ([]User, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := q.Query(ctx, `SELECT `+userColumns+` FROM users WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("select users by ids: %w", err)
+	}
+	defer rows.Close()
+	out := make([]User, 0, len(ids))
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan user: %w", err)
+		}
+		out = append(out, u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate users: %w", err)
+	}
+	return out, nil
+}
+
 // GetUserByEmail returns a single user by case-insensitive email (CITEXT).
 func (r *UserRepo) GetUserByEmail(ctx context.Context, q Querier, email string) (User, error) {
 	row := q.QueryRow(ctx, `SELECT `+userColumns+` FROM users WHERE email = $1`, email)

@@ -401,12 +401,28 @@ func (s *AuthService) Login(ctx context.Context, in LoginInput) (*LoginResult, e
 		return nil, fmt.Errorf("generate session token: %w", err)
 	}
 	expiresAt := time.Now().UTC().Add(s.cfg.Auth.SessionTTL)
-	if _, err := s.sessions.CreateSession(ctx, s.pool, user.ID, hash, expiresAt); err != nil {
-		return nil, fmt.Errorf("create session: %w", err)
-	}
-	teams, err := s.teams.ListTeamsForUser(ctx, s.pool, user.ID)
+
+	// Wrap the session insert and the teams lookup in one transaction
+	// so a failure on the second leg doesn't leave an orphan session
+	// row behind. Pre-fix, ListTeamsForUser returning an error after
+	// CreateSession had already committed would surface as 500 to the
+	// caller AND leak a session that would only get cleaned up by the
+	// expires_at sweep (or the user logging in again, which would
+	// just create yet another orphan).
+	var teams []repository.UserTeam
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := s.sessions.CreateSession(ctx, tx, user.ID, hash, expiresAt); err != nil {
+			return fmt.Errorf("create session: %w", err)
+		}
+		t, err := s.teams.ListTeamsForUser(ctx, tx, user.ID)
+		if err != nil {
+			return fmt.Errorf("list teams: %w", err)
+		}
+		teams = t
+		return nil
+	})
 	if err != nil {
-		return nil, fmt.Errorf("list teams: %w", err)
+		return nil, err
 	}
 	return &LoginResult{
 		User:             user,

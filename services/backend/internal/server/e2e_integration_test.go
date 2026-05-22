@@ -38,7 +38,6 @@ const defaultDSN = "postgres://flodraw:flodraw@127.0.0.1:5432/flodraw?sslmode=di
 var truncatedTables = []string{
 	"page_collaboration_updates",
 	"page_collaboration_states",
-	"page_presence_events",
 	"page_versions",
 	"page_publish_events",
 	"folder_pages",

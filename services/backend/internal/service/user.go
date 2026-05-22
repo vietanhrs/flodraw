@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/vietanhrs/flodraw/services/backend/internal/repository"
 )
@@ -110,18 +111,46 @@ func (s *UserService) adminCachePut(userID uuid.UUID, isAdmin bool) {
 // Refreshes the admin cache as a side effect so the rest of the
 // request's admin checks (requireAdmin middleware on follow-up calls)
 // see the fresh truth without another DB roundtrip.
+//
+// The three lookups are independent so they run concurrently via
+// errgroup. On a healthy pgxpool that takes ~max(t_user, t_teams,
+// t_admin) instead of the sum. The pool is sized for concurrent use,
+// and each goroutine acquires its own conn for the duration of its
+// query. errgroup cancels the shared ctx on the first error so the
+// remaining queries abort quickly.
 func (s *UserService) GetMe(ctx context.Context, userID uuid.UUID) (*MeResult, error) {
-	user, err := s.users.GetUserByID(ctx, s.pool, userID)
-	if err != nil {
-		return nil, fmt.Errorf("get user: %w", err)
-	}
-	teams, err := s.teams.ListTeamsForUser(ctx, s.pool, userID)
-	if err != nil {
-		return nil, fmt.Errorf("list teams: %w", err)
-	}
-	isAdmin, err := s.teams.IsAdmin(ctx, s.pool, userID)
-	if err != nil {
-		return nil, fmt.Errorf("check admin: %w", err)
+	var (
+		user    repository.User
+		teams   []repository.UserTeam
+		isAdmin bool
+	)
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		u, err := s.users.GetUserByID(gctx, s.pool, userID)
+		if err != nil {
+			return fmt.Errorf("get user: %w", err)
+		}
+		user = u
+		return nil
+	})
+	g.Go(func() error {
+		t, err := s.teams.ListTeamsForUser(gctx, s.pool, userID)
+		if err != nil {
+			return fmt.Errorf("list teams: %w", err)
+		}
+		teams = t
+		return nil
+	})
+	g.Go(func() error {
+		a, err := s.teams.IsAdmin(gctx, s.pool, userID)
+		if err != nil {
+			return fmt.Errorf("check admin: %w", err)
+		}
+		isAdmin = a
+		return nil
+	})
+	if err := g.Wait(); err != nil {
+		return nil, err
 	}
 	s.adminCachePut(userID, isAdmin)
 	return &MeResult{User: user, Teams: teams, IsAdmin: isAdmin}, nil
