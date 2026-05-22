@@ -8,7 +8,7 @@ import {
   TextInput,
   Textarea,
 } from '@flodesk/grain'
-import type { FormEvent } from 'react'
+import type { SubmitEvent } from 'react'
 import { useMemo, useState } from 'react'
 
 import { PageDataRenderer, PreviewFrame } from '@flodraw/ui'
@@ -66,7 +66,7 @@ export const TemplateForm = ({
     }
   }, [values.initialPageData, values.previewHtml])
 
-  const submit = async (event: FormEvent) => {
+  const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     try {
       setError(null)

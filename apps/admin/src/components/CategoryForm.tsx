@@ -1,5 +1,5 @@
 import { Button, Modal, Stack, Switch, TextInput } from '@flodesk/grain'
-import type { FormEvent } from 'react'
+import type { SubmitEvent } from 'react'
 import { useState } from 'react'
 
 import type { Category } from '@src/services/adminCatalog'
@@ -34,7 +34,7 @@ export const CategoryForm = ({
     value: CategoryFormValues[K],
   ) => setValues((current) => ({ ...current, [key]: value }))
 
-  const submit = async (event: FormEvent) => {
+  const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     try {
       setError(null)

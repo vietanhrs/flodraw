@@ -1,5 +1,5 @@
 import { Button } from '@flodesk/grain'
-import type { FormEvent, ReactNode } from 'react'
+import type { ReactNode, SubmitEvent } from 'react'
 
 import { FieldWrapper } from '../forms/FieldWrapper'
 import { AuthNotice, AuthShell } from './AuthShell'
@@ -32,7 +32,7 @@ export const LoginScreen = ({
   error,
   footer,
 }: LoginScreenProps) => {
-  const submit = (event: FormEvent<HTMLFormElement>) => {
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     onSubmit(values)
   }
@@ -109,7 +109,7 @@ export const SignupScreen = ({
   inviteNotice,
   footer,
 }: SignupScreenProps) => {
-  const submit = (event: FormEvent<HTMLFormElement>) => {
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     onSubmit(values)
   }
