@@ -52,12 +52,7 @@
 }
 
 .app-team-select {
-  min-height: 40px;
-  border: 1px solid var(--grn-color-border);
-  border-radius: 6px;
-  padding: 0 12px;
-  background: var(--grn-color-background);
-  color: var(--grn-color-shade13);
+  min-width: 180px;
 }
 
 .pages-root {
