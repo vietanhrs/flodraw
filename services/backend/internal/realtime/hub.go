@@ -1,7 +1,6 @@
 package realtime
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -16,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/time/rate"
 
+	"github.com/vietanhrs/flodraw/services/backend/internal/jsonutil"
 	"github.com/vietanhrs/flodraw/services/backend/internal/repository"
 )
 
@@ -799,7 +799,7 @@ func (h *Hub) handleDocUpdate(ctx context.Context, room *Room, conn *Conn, pageI
 		conn.writeError(ErrCodeInvalidMessage, "doc-update payload is not valid base64")
 		return nil
 	}
-	if len(msg.PageData) > 0 && !isJSONObject(msg.PageData) {
+	if len(msg.PageData) > 0 && !jsonutil.IsObject(msg.PageData) {
 		conn.writeError(ErrCodeInvalidMessage, "pageData must be a JSON object")
 		return nil
 	}
@@ -890,9 +890,4 @@ func (h *Hub) handleDisconnect(room *Room, conn *Conn) {
 func decodeUpdatePayload(encoded string) ([]byte, bool) {
 	data, err := base64.StdEncoding.DecodeString(encoded)
 	return data, err == nil
-}
-
-func isJSONObject(raw json.RawMessage) bool {
-	trimmed := bytes.TrimSpace(raw)
-	return len(trimmed) > 0 && trimmed[0] == '{' && json.Valid(trimmed)
 }

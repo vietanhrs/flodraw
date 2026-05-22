@@ -88,17 +88,17 @@ func (r *FolderRepo) GetActiveFolderByID(ctx context.Context, q Querier, id uuid
 // ListFoldersForUser returns non-deleted folders for the teams the user
 // belongs to, ordered by name.
 func (r *FolderRepo) ListFoldersForUser(ctx context.Context, q Querier, userID uuid.UUID, teamID *uuid.UUID) ([]Folder, error) {
-	args := []any{userID}
+	qb := newQueryBuilder()
+	userArg := qb.Add(userID)
 	sql := `
 SELECT ` + folderColumns + ` FROM folders
 WHERE deleted_at IS NULL
-  AND team_id IN (SELECT team_id FROM team_members WHERE user_id = $1)`
+  AND team_id IN (SELECT team_id FROM team_members WHERE user_id = ` + userArg + `)`
 	if teamID != nil {
-		args = append(args, *teamID)
-		sql += fmt.Sprintf(" AND team_id = $%d", len(args))
+		sql += " AND team_id = " + qb.Add(*teamID)
 	}
 	sql += " ORDER BY name ASC"
-	rows, err := q.Query(ctx, sql, args...)
+	rows, err := q.Query(ctx, sql, qb.Args()...)
 	if err != nil {
 		return nil, fmt.Errorf("list folders: %w", err)
 	}

@@ -76,29 +76,22 @@ func scanTemplate(row pgx.Row) (Template, error) {
 // List returns templates with optional active and category filters.
 // Sorted by (sort_order ASC, name ASC).
 func (r *TemplateRepo) List(ctx context.Context, q Querier, opts TemplateListOptions) ([]Template, error) {
-	args := make([]any, 0, 2)
+	qb := newQueryBuilder()
 	clauses := make([]string, 0, 2)
 	if opts.ActiveOnly {
 		clauses = append(clauses, "is_active = true")
 	}
 	if opts.CategoryID != nil {
-		args = append(args, *opts.CategoryID)
-		clauses = append(clauses, fmt.Sprintf("category_id = $%d", len(args)))
+		clauses = append(clauses, "category_id = "+qb.Add(*opts.CategoryID))
 	}
 	where := ""
-	if len(clauses) > 0 {
-		where = " WHERE "
-		for i, c := range clauses {
-			if i > 0 {
-				where += " AND "
-			}
-			where += c
-		}
+	if joined := And(clauses...); joined != "" {
+		where = " WHERE " + joined
 	}
 	sql := `SELECT ` + templateColumns + ` FROM templates` + where +
 		` ORDER BY sort_order ASC, name ASC`
 
-	rows, err := q.Query(ctx, sql, args...)
+	rows, err := q.Query(ctx, sql, qb.Args()...)
 	if err != nil {
 		return nil, fmt.Errorf("list templates: %w", err)
 	}

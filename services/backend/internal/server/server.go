@@ -9,11 +9,11 @@ package server
 import (
 	"log/slog"
 	"net/http"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/vietanhrs/flodraw/services/backend/internal/config"
+	"github.com/vietanhrs/flodraw/services/backend/internal/httputil"
 	"github.com/vietanhrs/flodraw/services/backend/internal/realtime"
 	"github.com/vietanhrs/flodraw/services/backend/internal/service"
 )
@@ -231,19 +231,6 @@ func (s *Server) handleCollaboration(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "forbidden", "viewers cannot collaborate")
 		return
 	}
-	allowedOrigins := splitOrigins(s.cfg.HTTP.PublicOrigin)
+	allowedOrigins := httputil.SplitOrigins(s.cfg.HTTP.PublicOrigin)
 	s.realtimeHub.Upgrade(w, r, pageID, user, access.Role, allowedOrigins)
-}
-
-// splitOrigins parses a comma-separated origin list as configured for the
-// public app. Trimmed; empty entries are dropped.
-func splitOrigins(raw string) []string {
-	parts := strings.Split(raw, ",")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		if t := strings.TrimSpace(p); t != "" {
-			out = append(out, t)
-		}
-	}
-	return out
 }
