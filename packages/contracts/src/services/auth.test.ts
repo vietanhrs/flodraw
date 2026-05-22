@@ -59,6 +59,30 @@ describe('authService', () => {
     ])
   })
 
+  it('submits email signup payloads with invite token claims', async () => {
+    const { client, calls } = createClient()
+    const result = await authService(client as never).signup({
+      email: 'invitee@flodraw.local',
+      password: 'password123',
+      displayName: 'Invitee',
+      inviteToken: 'invite-token',
+    })
+
+    expect(result).toEqual(authResponse)
+    expect(calls).toEqual([
+      {
+        method: 'post',
+        url: '/auth/signup',
+        body: {
+          email: 'invitee@flodraw.local',
+          password: 'password123',
+          displayName: 'Invitee',
+          inviteToken: 'invite-token',
+        },
+      },
+    ])
+  })
+
   it('builds the Google OAuth start URL with return target and invite token', () => {
     expect(
       googleStartUrl({
