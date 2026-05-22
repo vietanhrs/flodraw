@@ -74,6 +74,8 @@ func validBaseConfig() *Config {
 	cfg.HTTP.PublicOrigin = "http://localhost:5173"
 	cfg.Database.DSN = "postgres://localhost/x"
 	cfg.Email.SMTPPort = 587
+	cfg.Email.SendTimeout = 10 * time.Second
+	cfg.Email.QueueSize = 100
 	cfg.Auth.CSRFSecret = strings.Repeat("a", 32)
 	cfg.Auth.CSRFTokenTTL = 24 * time.Hour
 	cfg.Auth.SessionTTL = time.Hour
