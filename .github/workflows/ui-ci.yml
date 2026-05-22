@@ -1,0 +1,44 @@
+name: ui-ci
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/ui/**'
+      - 'package.json'
+      - 'bun.lock'
+      - 'tsconfig.base.json'
+      - 'eslint.config.js'
+      - '.github/workflows/ui-ci.yml'
+  pull_request:
+    paths:
+      - 'packages/ui/**'
+      - 'package.json'
+      - 'bun.lock'
+      - 'tsconfig.base.json'
+      - 'eslint.config.js'
+      - '.github/workflows/ui-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Lint
+        run: bun run --filter @flodraw/ui lint
+
+      - name: Build
+        run: bun run --filter @flodraw/ui build
+
+      - name: Build Storybook
+        run: bun run --filter @flodraw/ui build-storybook
