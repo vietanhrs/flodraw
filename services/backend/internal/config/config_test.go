@@ -29,6 +29,9 @@ func TestLoadReadsGoogleOAuthEnv(t *testing.T) {
 	t.Setenv("FLODRAW_AUTH_GOOGLE_CLIENT_SECRET", "google-client-secret")
 	t.Setenv("FLODRAW_AUTH_GOOGLE_REDIRECT_URL", "http://localhost:8080/v1/auth/google/callback")
 	t.Setenv("FLODRAW_AUTH_GOOGLE_ALLOWED_RETURN_ORIGINS", "http://localhost:5173,http://localhost:5174")
+	t.Setenv("FLODRAW_EMAIL_SMTP_HOST", "smtp.example.com")
+	t.Setenv("FLODRAW_EMAIL_FROM", "no-reply@example.com")
+	t.Setenv("FLODRAW_EMAIL_VERIFICATION_URL", "http://localhost:5173/auth/email/verify")
 
 	cfg, err := Load()
 	if err != nil {
@@ -50,6 +53,15 @@ func TestLoadReadsGoogleOAuthEnv(t *testing.T) {
 	if got, want := cfg.Auth.Google.AllowedReturnOrigins, "http://localhost:5173,http://localhost:5174"; got != want {
 		t.Fatalf("AllowedReturnOrigins = %q, want %q", got, want)
 	}
+	if got, want := cfg.Email.SMTPHost, "smtp.example.com"; got != want {
+		t.Fatalf("SMTPHost = %q, want %q", got, want)
+	}
+	if got, want := cfg.Email.From, "no-reply@example.com"; got != want {
+		t.Fatalf("From = %q, want %q", got, want)
+	}
+	if got, want := cfg.Email.VerificationURL, "http://localhost:5173/auth/email/verify"; got != want {
+		t.Fatalf("VerificationURL = %q, want %q", got, want)
+	}
 }
 
 // validBaseConfig returns a Config that passes validate(). Tests mutate
@@ -61,6 +73,9 @@ func validBaseConfig() *Config {
 	cfg.HTTP.Addr = ":8080"
 	cfg.HTTP.PublicOrigin = "http://localhost:5173"
 	cfg.Database.DSN = "postgres://localhost/x"
+	cfg.Email.SMTPPort = 587
+	cfg.Email.SendTimeout = 10 * time.Second
+	cfg.Email.QueueSize = 100
 	cfg.Auth.CSRFSecret = strings.Repeat("a", 32)
 	cfg.Auth.CSRFTokenTTL = 24 * time.Hour
 	cfg.Auth.SessionTTL = time.Hour

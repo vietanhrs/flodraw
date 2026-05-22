@@ -163,6 +163,12 @@ func registerAuthGraph(injector do.Injector) {
 	do.Provide(injector, func(_ do.Injector) (service.HTMLSanitizer, error) {
 		return service.NewPreviewHTMLSanitizer(), nil
 	})
+	do.Provide(injector, func(i do.Injector) (service.VerificationEmailSender, error) {
+		return service.NewVerificationEmailSender(
+			do.MustInvoke[*config.Config](i),
+			do.MustInvoke[*slog.Logger](i),
+		), nil
+	})
 	do.Provide(injector, func(i do.Injector) (*service.CategoryService, error) {
 		return service.NewCategoryService(
 			do.MustInvoke[*pgxpool.Pool](i),
@@ -198,6 +204,7 @@ func registerAuthGraph(injector do.Injector) {
 			do.MustInvoke[*pgxpool.Pool](i),
 			do.MustInvoke[*repository.UserRepo](i),
 			do.MustInvoke[*repository.EmailVerificationRepo](i),
+			do.MustInvoke[service.VerificationEmailSender](i),
 		), nil
 	})
 	do.Provide(injector, func(i do.Injector) (*service.UserService, error) {

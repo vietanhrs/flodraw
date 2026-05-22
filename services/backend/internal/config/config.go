@@ -20,6 +20,7 @@ type Config struct {
 	HTTP     HTTPConfig     `mapstructure:"http"`
 	Database DatabaseConfig `mapstructure:"database"`
 	Auth     AuthConfig     `mapstructure:"auth"`
+	Email    EmailConfig    `mapstructure:"email"`
 }
 
 // LogConfig controls log level and output format.
@@ -45,6 +46,25 @@ type DatabaseConfig struct {
 	MaxConnLifetime time.Duration `mapstructure:"max-conn-lifetime"`
 	MaxConnIdleTime time.Duration `mapstructure:"max-conn-idle-time"`
 	HealthCheckPing time.Duration `mapstructure:"health-check-ping"`
+}
+
+// EmailConfig controls transactional email delivery. When SMTPHost is empty,
+// the backend logs verification links instead of sending real email so local
+// development can still complete the flow.
+type EmailConfig struct {
+	From            string        `mapstructure:"from"`
+	SMTPHost        string        `mapstructure:"smtp-host"`
+	SMTPPort        int           `mapstructure:"smtp-port"`
+	SMTPUsername    string        `mapstructure:"smtp-username"`
+	SMTPPassword    string        `mapstructure:"smtp-password"`
+	VerificationURL string        `mapstructure:"verification-url"`
+	SendTimeout     time.Duration `mapstructure:"send-timeout"`
+	QueueSize       int           `mapstructure:"queue-size"`
+}
+
+// SMTPEnabled reports whether transactional email should be sent via SMTP.
+func (c EmailConfig) SMTPEnabled() bool {
+	return strings.TrimSpace(c.SMTPHost) != ""
 }
 
 // AuthConfig holds auth/session policy: cookie attributes, session TTL, and
@@ -192,6 +212,15 @@ func setDefaults() {
 	viper.SetDefault("database.max-conn-idle-time", 30*time.Minute)
 	viper.SetDefault("database.health-check-ping", 1*time.Minute)
 
+	viper.SetDefault("email.from", "")
+	viper.SetDefault("email.smtp-host", "")
+	viper.SetDefault("email.smtp-port", 587)
+	viper.SetDefault("email.smtp-username", "")
+	viper.SetDefault("email.smtp-password", "")
+	viper.SetDefault("email.verification-url", "")
+	viper.SetDefault("email.send-timeout", 10*time.Second)
+	viper.SetDefault("email.queue-size", 100)
+
 	viper.SetDefault("auth.session-ttl", 30*24*time.Hour)
 	viper.SetDefault("auth.csrf-token-ttl", 24*time.Hour)
 	viper.SetDefault("auth.verification-ttl", 24*time.Hour)
@@ -248,6 +277,18 @@ func (c *Config) validate() error {
 	}
 	if c.Database.DSN == "" {
 		return fmt.Errorf("database.dsn is required")
+	}
+	if c.Email.SMTPPort <= 0 || c.Email.SMTPPort > 65535 {
+		return fmt.Errorf("email.smtp-port must be a valid TCP port")
+	}
+	if c.Email.SendTimeout <= 0 {
+		return fmt.Errorf("email.send-timeout must be positive")
+	}
+	if c.Email.QueueSize < 1 {
+		return fmt.Errorf("email.queue-size must be >= 1")
+	}
+	if c.Email.SMTPEnabled() && strings.TrimSpace(c.Email.From) == "" {
+		return fmt.Errorf("email.from is required when email.smtp-host is set")
 	}
 	if len(c.Auth.CSRFSecret) < 32 {
 		return fmt.Errorf("auth.csrf-secret must be at least 32 bytes")

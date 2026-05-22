@@ -164,6 +164,7 @@ export const errorMessageForCode = (code: string): string => {
   const messages: Record<string, string> = {
     unauthorized: 'Please sign in again.',
     forbidden: 'You do not have permission to perform this action.',
+    invalid_input: 'Check your details and try again.',
     invalid_credentials: 'Email or password is incorrect.',
     email_in_use: 'An account with this email already exists.',
     email_not_verified: 'Verify your email before continuing.',
@@ -173,6 +174,9 @@ export const errorMessageForCode = (code: string): string => {
     oauth_denied: 'Google sign-in was cancelled.',
     oauth_not_configured: 'Google sign-in is not configured yet.',
     oauth_state_invalid: 'Google sign-in expired. Please try again.',
+    verification_token_invalid: 'This verification link is invalid.',
+    verification_token_expired: 'This verification link has expired.',
+    verification_token_consumed: 'This verification link was already used.',
     page_has_crdt_state:
       'This page is being edited in realtime. Continue through the collaboration editor.',
   }

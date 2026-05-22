@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 
@@ -232,6 +233,11 @@ func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
 			writeServiceError(w, r, err)
 		}
 		return
+	}
+	if err := s.emailVerificationService.SendSignupVerification(r.Context(), result.User, result.VerificationToken); err != nil {
+		s.logger.WarnContext(r.Context(), "signup verification email delivery failed",
+			slog.String("user_id", result.User.ID.String()),
+			slog.Any("error", err))
 	}
 	auth.SetSessionCookie(w, s.cfg.Auth.Cookie, result.SessionToken, result.SessionExpiresAt)
 	writeJSON(w, http.StatusCreated, authResponse{
