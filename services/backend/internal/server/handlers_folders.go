@@ -39,7 +39,7 @@ func (s *Server) handleListFolders(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleCreateFolder(w http.ResponseWriter, r *http.Request) {
 	var req createFolderRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_input", "malformed JSON")
+		writeDecodeError(w, err)
 		return
 	}
 	if req.TeamID == uuid.Nil {
@@ -81,7 +81,7 @@ func (s *Server) handleRenameFolder(w http.ResponseWriter, r *http.Request) {
 	}
 	var req renameFolderRequest
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_input", "malformed JSON")
+		writeDecodeError(w, err)
 		return
 	}
 	actor, _ := userFromContext(r.Context())

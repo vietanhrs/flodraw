@@ -213,6 +213,17 @@ type SignupResult struct {
 // It also creates an unconsumed email verification token. Email send is
 // stubbed: the raw token is returned for dev/test; production wires a mailer
 // in a later step.
+//
+// Email-enumeration note (S6 in the audit): returning ErrEmailInUse on a
+// duplicate address reveals whether that email already has an account.
+// This is the same behaviour as most consumer SaaS products and is
+// considered an acceptable tradeoff: the alternative (return 202 always
+// and email "you already have an account") needs a wired mailer, which
+// the project hasn't shipped yet. The per-IP signup rate limiter
+// (server.loginRateLimiter, defaults to 10/min) makes large-scale
+// enumeration via this endpoint expensive, so the residual risk is
+// targeted lookups rather than mass scraping. Revisit when the mailer
+// lands.
 func (s *AuthService) Signup(ctx context.Context, in SignupInput) (*SignupResult, error) {
 	email, err := normalizeEmail(in.Email)
 	if err != nil {

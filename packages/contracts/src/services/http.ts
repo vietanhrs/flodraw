@@ -1,10 +1,32 @@
-import axios, { AxiosError, type AxiosInstance } from 'axios'
+import axios, {
+  AxiosError,
+  type AxiosInstance,
+  type InternalAxiosRequestConfig,
+} from 'axios'
 
 import type { ApiErrorBody } from '../types'
 
 export interface ApiClientOptions {
   baseURL?: string
   getCsrfToken?: () => string | null | undefined
+}
+
+// CSRF_INVALID_CODE matches the stable error code the backend emits
+// from the requireCSRF middleware (csrf_invalid, status 403). Exported
+// for tests; runtime code shouldn't branch on it directly.
+export const CSRF_INVALID_CODE = 'csrf_invalid'
+
+// CSRF_REFRESH_PATH is the GET endpoint that re-issues a fresh CSRF
+// token. The interceptor below calls it on 403/csrf_invalid; bypass
+// the same retry on requests to this path so a failing refresh
+// doesn't loop.
+const CSRF_REFRESH_PATH = '/auth/csrf'
+
+// csrfRetriedConfig marks a request as already retried so the
+// interceptor doesn't loop. Stored as a property on the request
+// config; axios passes the same config through to the retry.
+type csrfRetriedConfig = InternalAxiosRequestConfig & {
+  _csrfRetried?: boolean
 }
 
 export const CSRF_STORAGE_KEY = 'flodraw.csrfToken'
@@ -44,7 +66,59 @@ export const createApiClient = ({
     return config
   })
 
+  // Auto-refresh CSRF on 403/csrf_invalid and retry the original
+  // request once. The backend CSRF token has a 24h TTL but the
+  // session lives up to 30 days; without this interceptor every
+  // mutation after the 24h mark would 403 until the user reloaded
+  // and the SWR-style boot path called ensureCsrf again.
+  client.interceptors.response.use(undefined, async (error: unknown) => {
+    if (!(error instanceof AxiosError)) {
+      return Promise.reject(error)
+    }
+    if (!shouldRetryForCsrf(error)) {
+      return Promise.reject(error)
+    }
+    const config = error.config as csrfRetriedConfig | undefined
+    if (!config) {
+      return Promise.reject(error)
+    }
+    config._csrfRetried = true
+    try {
+      const { data } = await client.get<{ token: string }>(CSRF_REFRESH_PATH)
+      setStoredCsrfToken(data.token)
+    } catch {
+      // Refresh failed (session gone, network down, server down).
+      // Surface the original 403 so the caller sees the actual
+      // failure, not the refresh error.
+      return Promise.reject(error)
+    }
+    // The request interceptor will pull the freshly stored token
+    // when axios re-issues the call.
+    return client(config)
+  })
+
   return client
+}
+
+// shouldRetryForCsrf reports whether this 403 is the
+// "stale CSRF token" path that we want to auto-recover from. We must
+// not retry:
+//   - non-403 errors (no CSRF problem)
+//   - 403s without the csrf_invalid code (e.g. requireAdmin /
+//     requireSession failures — those need user action, not a
+//     token refresh)
+//   - the CSRF refresh GET itself (avoid a refresh→403→refresh loop
+//     if /auth/csrf is the thing failing)
+//   - a request that has already been retried once
+const shouldRetryForCsrf = (error: AxiosError): boolean => {
+  if (error.response?.status !== 403) return false
+  const body = error.response.data as Partial<ApiErrorBody> | undefined
+  if (body?.code !== CSRF_INVALID_CODE) return false
+  const config = error.config as csrfRetriedConfig | undefined
+  if (!config || config._csrfRetried) return false
+  // url is just the path portion; baseURL is applied separately.
+  if (config.url === CSRF_REFRESH_PATH) return false
+  return true
 }
 
 export const apiClient = createApiClient({

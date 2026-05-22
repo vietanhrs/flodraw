@@ -105,10 +105,11 @@ func newHarness(t *testing.T) *harness {
 	cfg.Auth.PasswordMinLen = 8
 	cfg.Auth.PersonalTeamName = "Personal"
 	cfg.Auth.Cookie = config.CookieConfig{
-		Name:     "flodraw_session_test",
-		Path:     "/",
-		Secure:   false, // httptest uses http://, secure cookies would be dropped
-		SameSite: "lax",
+		Name:          "flodraw_session_test",
+		Path:          "/",
+		Secure:        false, // httptest uses http://, secure cookies would be dropped
+		SameSite:      "lax",
+		AllowInsecure: true, // ditto — opt out of the prod cookie-secure guard
 	}
 	cfg.Auth.Google = config.GoogleOAuthConfig{
 		ClientID:             "test-client-id",
@@ -118,16 +119,17 @@ func newHarness(t *testing.T) *harness {
 		StateTTL:             time.Hour,
 	}
 	cfg.Auth.Argon2 = config.Argon2Config{
-		MemoryKiB:   1024, // small for fast tests
-		Iterations:  1,
-		Parallelism: 1,
-		SaltLen:     16,
-		KeyLen:      32,
+		MemoryKiB:       1024, // small for fast tests
+		Iterations:      1,
+		Parallelism:     1,
+		SaltLen:         16,
+		KeyLen:          32,
+		HashConcurrency: 1,
 	}
 	cfg.HTTP.PublicOrigin = "http://localhost:5173"
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	csrf := auth.NewCSRF(cfg.Auth.CSRFSecret)
+	csrf := auth.NewCSRF(cfg.Auth.CSRFSecret, cfg.Auth.CSRFTokenTTL)
 	users := repository.NewUserRepo()
 	identities := repository.NewUserIdentityRepo()
 	teams := repository.NewTeamRepo()

@@ -1,55 +1,84 @@
 package realtime
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
-func TestOriginPatterns(t *testing.T) {
+// TestParseOriginHost_AcceptsValidOrigins — well-formed full URL
+// origins pass and return the host string.
+func TestParseOriginHost_AcceptsValidOrigins(t *testing.T) {
 	t.Parallel()
-	cases := []struct {
-		name string
-		in   []string
-		want []string
-	}{
-		{
-			name: "drops empty entries and trims whitespace",
-			in:   []string{"  ", ""},
-			want: []string{},
-		},
-		{
-			name: "extracts host from URL with scheme",
-			in:   []string{"https://app.flodraw.local", "http://localhost:5173"},
-			want: []string{"app.flodraw.local", "localhost:5173"},
-		},
-		{
-			name: "passes raw host through unchanged",
-			in:   []string{"localhost:5173"},
-			want: []string{"localhost:5173"},
-		},
-		{
-			name: "falls back to raw entry when url.Parse yields empty host",
-			// url.Parse("app.flodraw.local:5173") interprets this as
-			// scheme="app.flodraw.local", opaque="5173", Host="". The
-			// branch under test appends the raw input so a bare
-			// host:port without a scheme still matches.
-			in:   []string{"app.flodraw.local:5173"},
-			want: []string{"app.flodraw.local:5173"},
-		},
-		{
-			name: "mixed URL and bare host inputs",
-			in:   []string{"https://prod.example.com", "staging:8080"},
-			want: []string{"prod.example.com", "staging:8080"},
-		},
+	cases := map[string]string{
+		"http://localhost:5173":       "localhost:5173",
+		"https://app.flodraw.com":     "app.flodraw.com",
+		"https://app.flodraw.com/":    "app.flodraw.com",
+		"https://app.flodraw.com:443": "app.flodraw.com:443",
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got := originPatterns(tc.in)
-			assert.Equal(t, tc.want, got)
-		})
+	for in, want := range cases {
+		got, err := parseOriginHost(in)
+		require.NoError(t, err, "input: %q", in)
+		require.Equal(t, want, got, "input: %q", in)
 	}
+}
+
+// TestParseOriginHost_RejectsBadInput — this is the S3 regression set.
+// Each entry used to slip past the old code (which fell back to "raw
+// host" on parse failure) and could be interpreted by coder/websocket
+// as an over-permissive pattern.
+func TestParseOriginHost_RejectsBadInput(t *testing.T) {
+	t.Parallel()
+	bad := []string{
+		"",                        // empty
+		"localhost:5173",          // no scheme (used to pass — now rejected)
+		"app.flodraw.local:5173",  // no scheme (used to pass — now rejected)
+		"ftp://x.example",         // unsupported scheme
+		"https://",                // empty host
+		"https://example.com/a",   // path leaks
+		"https://example.com?q=1", // query
+		"https://example.com#h",   // fragment
+		"https://*.example.com",   // wildcard
+		"*.example.com",           // wildcard, no scheme
+		"://x.example",            // missing scheme
+	}
+	for _, in := range bad {
+		_, err := parseOriginHost(in)
+		require.Error(t, err, "%q should be rejected", in)
+	}
+}
+
+// TestValidatePublicOrigins_AggregatesEntries — the comma-separated
+// list is split and each entry validated; one bad entry rejects the
+// whole list so a misconfigured public-origin fails startup.
+func TestValidatePublicOrigins_AggregatesEntries(t *testing.T) {
+	t.Parallel()
+
+	require.NoError(t,
+		ValidatePublicOrigins("http://localhost:5173,https://app.flodraw.com"))
+	require.NoError(t, ValidatePublicOrigins("  "), "blank list should pass (other validation catches empty PublicOrigin)")
+
+	err := ValidatePublicOrigins("http://localhost:5173,*.evil.com")
+	require.Error(t, err)
+	require.True(t, strings.Contains(err.Error(), "evil"),
+		"error should identify the offending entry, got: %v", err)
+}
+
+// TestOriginPatterns_DropsBadEntries — defence in depth: even if
+// startup validation is skipped (e.g. future refactor), originPatterns
+// itself silently drops anything that fails the strict parser instead
+// of passing it through as a raw pattern.
+func TestOriginPatterns_DropsBadEntries(t *testing.T) {
+	t.Parallel()
+	got := originPatterns([]string{
+		"http://localhost:5173",
+		"*.evil.com", // would have been admitted by the old code
+		"https://app.flodraw.com",
+		"  ",
+	})
+	assert.Equal(t, []string{"localhost:5173", "app.flodraw.com"}, got)
 }
 
 func TestOriginPatternsNilForEmptyInput(t *testing.T) {

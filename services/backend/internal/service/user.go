@@ -3,6 +3,8 @@ package service
 import (
 	"context"
 	"fmt"
+	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -17,24 +19,97 @@ type MeResult struct {
 	IsAdmin bool
 }
 
+// defaultAdminCacheTTL bounds how long an IsAdmin result is cached
+// before it's re-fetched from Postgres. Short enough that a demotion
+// takes effect within a minute; long enough that requireAdmin doesn't
+// hit the DB on every admin-route request.
+const defaultAdminCacheTTL = 60 * time.Second
+
+// adminCacheEntry caches IsAdmin results per user with a TTL.
+type adminCacheEntry struct {
+	isAdmin   bool
+	expiresAt time.Time
+}
+
 // UserService loads the current user's profile, teams, and admin flag.
+//
+// adminCache memoises IsAdmin lookups so requireAdmin doesn't hit
+// PostgreSQL on every admin-route request. The entry is invalidated on
+// TTL expiry; in the worst case a freshly demoted user keeps admin
+// access until their cached entry expires (defaultAdminCacheTTL).
 type UserService struct {
 	pool  *pgxpool.Pool
 	users *repository.UserRepo
 	teams *repository.TeamRepo
+
+	adminCacheMu  sync.RWMutex
+	adminCache    map[uuid.UUID]adminCacheEntry
+	adminCacheTTL time.Duration
+	adminCacheNow func() time.Time
 }
 
 // NewUserService wires the deps.
 func NewUserService(pool *pgxpool.Pool, users *repository.UserRepo, teams *repository.TeamRepo) *UserService {
-	return &UserService{pool: pool, users: users, teams: teams}
+	return &UserService{
+		pool:          pool,
+		users:         users,
+		teams:         teams,
+		adminCache:    make(map[uuid.UUID]adminCacheEntry),
+		adminCacheTTL: defaultAdminCacheTTL,
+		adminCacheNow: time.Now,
+	}
 }
 
-// IsAdmin reports whether the given user has an admins row.
+// IsAdmin reports whether the given user has an admins row. The lookup
+// is cached for adminCacheTTL so admin-routed requests don't hit the
+// DB on every call. GetMe deliberately calls the underlying repo
+// directly (and refreshes the cache) because /v1/me is the one-stop
+// "tell me my permissions" endpoint and must reflect the current truth.
 func (s *UserService) IsAdmin(ctx context.Context, userID uuid.UUID) (bool, error) {
-	return s.teams.IsAdmin(ctx, s.pool, userID)
+	if v, ok := s.adminCacheGet(userID); ok {
+		return v, nil
+	}
+	isAdmin, err := s.teams.IsAdmin(ctx, s.pool, userID)
+	if err != nil {
+		return false, err
+	}
+	s.adminCachePut(userID, isAdmin)
+	return isAdmin, nil
+}
+
+// InvalidateAdminCache drops the cached IsAdmin entry for userID.
+// Intended for admin-membership mutations (grant / revoke) — call it
+// from those code paths so a privilege change takes effect before the
+// TTL would otherwise expire.
+func (s *UserService) InvalidateAdminCache(userID uuid.UUID) {
+	s.adminCacheMu.Lock()
+	delete(s.adminCache, userID)
+	s.adminCacheMu.Unlock()
+}
+
+func (s *UserService) adminCacheGet(userID uuid.UUID) (bool, bool) {
+	s.adminCacheMu.RLock()
+	entry, ok := s.adminCache[userID]
+	s.adminCacheMu.RUnlock()
+	if !ok || s.adminCacheNow().After(entry.expiresAt) {
+		return false, false
+	}
+	return entry.isAdmin, true
+}
+
+func (s *UserService) adminCachePut(userID uuid.UUID, isAdmin bool) {
+	s.adminCacheMu.Lock()
+	defer s.adminCacheMu.Unlock()
+	s.adminCache[userID] = adminCacheEntry{
+		isAdmin:   isAdmin,
+		expiresAt: s.adminCacheNow().Add(s.adminCacheTTL),
+	}
 }
 
 // GetMe returns the user, their teams, and whether they are an admin.
+// Refreshes the admin cache as a side effect so the rest of the
+// request's admin checks (requireAdmin middleware on follow-up calls)
+// see the fresh truth without another DB roundtrip.
 func (s *UserService) GetMe(ctx context.Context, userID uuid.UUID) (*MeResult, error) {
 	user, err := s.users.GetUserByID(ctx, s.pool, userID)
 	if err != nil {
@@ -48,5 +123,6 @@ func (s *UserService) GetMe(ctx context.Context, userID uuid.UUID) (*MeResult, e
 	if err != nil {
 		return nil, fmt.Errorf("check admin: %w", err)
 	}
+	s.adminCachePut(userID, isAdmin)
 	return &MeResult{User: user, Teams: teams, IsAdmin: isAdmin}, nil
 }
