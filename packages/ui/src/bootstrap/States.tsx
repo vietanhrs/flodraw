@@ -19,8 +19,14 @@ export const EmptyState = ({
 }: BaseStateProps) => (
   <section className={`fd-state fd-state--${variant}`} aria-live="polite">
     <div className="fd-state__inner">
-      {variant === "loading" ? <Spinner /> : null}
-      <h2 className="fd-state__title">{title}</h2>
+      {variant === "loading" ? (
+        <div className="fd-state__loading-row">
+          <Spinner />
+          <h2 className="fd-state__title">{title}</h2>
+        </div>
+      ) : (
+        <h2 className="fd-state__title">{title}</h2>
+      )}
       {body ? <p className="fd-state__body">{body}</p> : null}
       {actionLabel && onAction ? (
         <div className="fd-state__action">
