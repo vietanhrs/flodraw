@@ -1,0 +1,46 @@
+name: contracts-ci
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/contracts/**'
+      - 'package.json'
+      - 'bun.lock'
+      - 'tsconfig.base.json'
+      - 'eslint.config.js'
+      - 'vitest.config.ts'
+      - '.github/workflows/contracts-ci.yml'
+  pull_request:
+    paths:
+      - 'packages/contracts/**'
+      - 'package.json'
+      - 'bun.lock'
+      - 'tsconfig.base.json'
+      - 'eslint.config.js'
+      - 'vitest.config.ts'
+      - '.github/workflows/contracts-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Lint
+        run: bun run --filter @flodraw/contracts lint
+
+      - name: Test
+        run: bun x vitest run packages/contracts/src
+
+      - name: Build
+        run: bun run --filter @flodraw/contracts build
