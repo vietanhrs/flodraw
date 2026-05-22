@@ -12,7 +12,9 @@ import { useSession } from "@flodraw/contracts";
 
 import { AppLayout } from "./components/AppLayout";
 import { LoginPage } from "./pages/Auth/LoginPage";
+import { CheckEmailPage } from "./pages/Auth/CheckEmailPage";
 import { SignupPage } from "./pages/Auth/SignupPage";
+import { VerifyEmailPage } from "./pages/Auth/VerifyEmailPage";
 import { PublicPage } from "./pages/PublicPage";
 
 const PagesPage = lazy(() =>
@@ -65,6 +67,14 @@ export const router = createBrowserRouter([
   {
     path: "/signup",
     element: <SignupPage />,
+  },
+  {
+    path: "/auth/email/check",
+    element: <CheckEmailPage />,
+  },
+  {
+    path: "/auth/email/verify",
+    element: <VerifyEmailPage />,
   },
   {
     path: "/p/:slug",

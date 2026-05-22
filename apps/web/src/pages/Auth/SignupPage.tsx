@@ -47,7 +47,9 @@ export const SignupPage = () => {
       });
       setSession({ ...result.user, isAdmin: result.isAdmin }, result.teams);
       await mutate("session.me", result, { revalidate: false });
-      navigate(returnToPath, { replace: true });
+      const nextParams = new URLSearchParams({ email: result.user.email });
+      if (returnToPath !== "/pages") nextParams.set("returnTo", returnToPath);
+      navigate("/auth/email/check?" + nextParams.toString(), { replace: true });
     } catch (err) {
       const apiError = toApiError(err);
       setError(errorMessageForCode(apiError.code));

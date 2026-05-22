@@ -183,6 +183,7 @@ interface VerificationScreenProps {
   onResend?: () => void
   isResending?: boolean
   error?: ReactNode
+  footer?: ReactNode
 }
 
 export const EmailVerificationScreen = ({
@@ -190,9 +191,11 @@ export const EmailVerificationScreen = ({
   onResend,
   isResending,
   error,
+  footer,
 }: VerificationScreenProps) => (
   <AuthShell
     title="Check your email"
+    footer={footer}
     subtitle={
       email
         ? `We sent a verification link to ${email}.`

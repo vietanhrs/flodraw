@@ -22,6 +22,7 @@
     operationId: signup
     security: []
     summary: Sign up with email and password
+    description: Creates a session and sends an email verification link. Email/password users are not marked verified until the verification token is confirmed.
     requestBody:
       required: true
       content:
@@ -118,7 +119,7 @@
   post:
     tags: [Auth]
     operationId: sendEmailVerification
-    description: Sends a fresh verification email to the authenticated user's email address.
+    description: Sends a fresh verification email to the authenticated user's email address. Signup sends the first verification email automatically.
     summary: Send or resend email verification
     responses:
       '202':

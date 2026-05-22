@@ -174,6 +174,9 @@ export const errorMessageForCode = (code: string): string => {
     oauth_denied: 'Google sign-in was cancelled.',
     oauth_not_configured: 'Google sign-in is not configured yet.',
     oauth_state_invalid: 'Google sign-in expired. Please try again.',
+    verification_token_invalid: 'This verification link is invalid.',
+    verification_token_expired: 'This verification link has expired.',
+    verification_token_consumed: 'This verification link was already used.',
     page_has_crdt_state:
       'This page is being edited in realtime. Continue through the collaboration editor.',
   }
