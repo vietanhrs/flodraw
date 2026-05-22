@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { NavLink, useMatch, useNavigate } from "react-router-dom";
 
 import { useActiveTeam } from "@src/hooks/useWorkspace";
+import { teamSelectLabel } from "@src/utils/teamLabels";
 
 interface AppLayoutProps {
   children: ReactNode;
@@ -40,7 +41,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
               >
                 {teams.map((team) => (
                   <option key={team.id} value={team.id}>
-                    {team.name}
+                    {teamSelectLabel(team, teams)}
                   </option>
                 ))}
               </select>
