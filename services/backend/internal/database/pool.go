@@ -13,6 +13,12 @@ import (
 	"github.com/vietanhrs/flodraw/services/backend/internal/config"
 )
 
+// startupPingTimeout caps how long NewPool waits for the first
+// connectivity check before giving up. Generous because pod startup
+// can include cold DNS + TLS handshake on the first connection;
+// readiness probes (/readyz) re-ping on a tighter budget.
+const startupPingTimeout = 5 * time.Second
+
 // NewPool builds a pgxpool from config and verifies connectivity with a
 // bounded ping. Returns the pool on success; the caller owns Close().
 func NewPool(ctx context.Context, cfg *config.Config) (*pgxpool.Pool, error) {
@@ -31,7 +37,7 @@ func NewPool(ctx context.Context, cfg *config.Config) (*pgxpool.Pool, error) {
 		return nil, fmt.Errorf("open database pool: %w", err)
 	}
 
-	pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	pingCtx, cancel := context.WithTimeout(ctx, startupPingTimeout)
 	defer cancel()
 	if err := pool.Ping(pingCtx); err != nil {
 		pool.Close()

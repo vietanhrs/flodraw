@@ -1,7 +1,6 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/vietanhrs/flodraw/services/backend/internal/config"
+	"github.com/vietanhrs/flodraw/services/backend/internal/jsonutil"
 	"github.com/vietanhrs/flodraw/services/backend/internal/repository"
 )
 
@@ -37,17 +37,17 @@ type RealtimeProbe interface {
 	IsRoomActive(pageID uuid.UUID) bool
 }
 
-// noRealtime is the default RealtimeProbe used when the service is wired
+// disabledRealtimeProbe is the default RealtimeProbe used when the service is wired
 // without an active hub (e.g. CLI tools, some tests). It reports no room.
-type noRealtime struct{}
+type disabledRealtimeProbe struct{}
 
-// IsRoomActive always returns false for noRealtime.
-func (noRealtime) IsRoomActive(uuid.UUID) bool { return false }
+// IsRoomActive always returns false for disabledRealtimeProbe.
+func (disabledRealtimeProbe) IsRoomActive(uuid.UUID) bool { return false }
 
-// Compile-time check: noRealtime must satisfy RealtimeProbe so a future
+// Compile-time check: disabledRealtimeProbe must satisfy RealtimeProbe so a future
 // rename of IsRoomActive fails the build instead of being caught at
 // startup via DI wiring.
-var _ RealtimeProbe = noRealtime{}
+var _ RealtimeProbe = disabledRealtimeProbe{}
 
 // PageAccess is the projection returned by ResolvePageAccess for the
 // realtime upgrade handler: the team role of the caller for this page.
@@ -112,7 +112,7 @@ func NewPageService(
 	}
 	// Seed the probe with the no-op so callers never have to nil-check.
 	// SetRealtimeProbe replaces this once the hub exists.
-	s.realtime.Store(&realtimeProbeHolder{p: noRealtime{}})
+	s.realtime.Store(&realtimeProbeHolder{p: disabledRealtimeProbe{}})
 	return s
 }
 
@@ -122,14 +122,14 @@ func NewPageService(
 // and a nil argument falls back to the no-op so the field is never nil.
 func (s *PageService) SetRealtimeProbe(p RealtimeProbe) {
 	if p == nil {
-		s.realtime.Store(&realtimeProbeHolder{p: noRealtime{}})
+		s.realtime.Store(&realtimeProbeHolder{p: disabledRealtimeProbe{}})
 		return
 	}
 	s.realtime.Store(&realtimeProbeHolder{p: p})
 }
 
 // realtimeProbe loads the active probe. Always non-nil thanks to the
-// noRealtime{} seed in NewPageService.
+// disabledRealtimeProbe{} seed in NewPageService.
 func (s *PageService) realtimeProbe() RealtimeProbe {
 	return s.realtime.Load().p
 }
@@ -187,7 +187,7 @@ type CreatePageInput struct {
 //   - if pageData is provided, pageDataVersion is required
 //   - if both omitted, an empty PageData skeleton is created
 func (s *PageService) CreatePage(ctx context.Context, in CreatePageInput, actorID uuid.UUID) (*PageWithMeta, error) {
-	if err := s.requireTeamRole(ctx, in.TeamID, actorID, true); err != nil {
+	if err := requireTeamRole(ctx, s.teams, s.pool, in.TeamID, actorID, true); err != nil {
 		return nil, err
 	}
 
@@ -225,7 +225,7 @@ func (s *PageService) CreatePage(ctx context.Context, in CreatePageInput, actorI
 		if in.PageDataVersion == nil || *in.PageDataVersion < 1 {
 			return nil, ErrInvalidInput
 		}
-		if !isJSONObject(in.PageData) {
+		if !jsonutil.IsObject(in.PageData) {
 			return nil, ErrInvalidInput
 		}
 		pageData = in.PageData
@@ -284,7 +284,7 @@ type ListPagesInput struct {
 // filters. If TeamID is set, the caller must be a member of that team.
 func (s *PageService) ListPages(ctx context.Context, in ListPagesInput, actorID uuid.UUID) ([]*PageWithMeta, error) {
 	if in.TeamID != nil {
-		if err := s.requireTeamRole(ctx, *in.TeamID, actorID, false); err != nil {
+		if err := requireTeamRole(ctx, s.teams, s.pool, *in.TeamID, actorID, false); err != nil {
 			return nil, err
 		}
 	}
@@ -357,7 +357,7 @@ func (s *PageService) UpdatePage(ctx context.Context, pageID uuid.UUID, in Updat
 		if in.PageDataVersion == nil {
 			return nil, ErrInvalidInput
 		}
-		if !isJSONObject(in.PageData) {
+		if !jsonutil.IsObject(in.PageData) {
 			return nil, ErrInvalidInput
 		}
 		if *in.PageDataVersion < page.PageDataVersion {
@@ -367,7 +367,7 @@ func (s *PageService) UpdatePage(ctx context.Context, pageID uuid.UUID, in Updat
 		// CRDT room or persisted CRDT state, direct PATCH pageData must
 		// return 409. Title-only patches still pass through.
 		// realtimeProbe() is never nil — the constructor seeds the
-		// atomic with noRealtime{} and SetRealtimeProbe falls back to
+		// atomic with disabledRealtimeProbe{} and SetRealtimeProbe falls back to
 		// the same on nil input.
 		if s.realtimeProbe().IsRoomActive(pageID) {
 			return nil, ErrPageHasCRDTState
@@ -521,7 +521,7 @@ func (s *PageService) PublishPage(ctx context.Context, pageID uuid.UUID, in Publ
 		if len(in.PageData) == 0 || len(in.CollaborationUpdate) == 0 {
 			return nil, ErrInvalidInput
 		}
-		if !isJSONObject(in.PageData) {
+		if !jsonutil.IsObject(in.PageData) {
 			return nil, ErrInvalidInput
 		}
 		if s.collaboration == nil {
@@ -689,22 +689,6 @@ func (s *PageService) PublishedURL(slug string) string {
 
 // ----- helpers -----
 
-// requireTeamRole returns ErrForbidden if the user is not a member or, when
-// requireEdit is true, is a viewer.
-func (s *PageService) requireTeamRole(ctx context.Context, teamID, userID uuid.UUID, requireEdit bool) error {
-	role, err := s.teams.GetMembership(ctx, s.pool, teamID, userID)
-	if err != nil {
-		if errors.Is(err, repository.ErrNotFound) {
-			return ErrForbidden
-		}
-		return fmt.Errorf("check team membership: %w", err)
-	}
-	if requireEdit && role == "viewer" {
-		return ErrForbidden
-	}
-	return nil
-}
-
 // loadAndAuthz fetches a page (excluding soft-deleted) and authorizes the
 // caller against the page's team.
 func (s *PageService) loadAndAuthz(ctx context.Context, pageID, actorID uuid.UUID, requireEdit bool) (repository.Page, error) {
@@ -718,7 +702,7 @@ func (s *PageService) loadAndAuthz(ctx context.Context, pageID, actorID uuid.UUI
 	if !pageActive(page) {
 		return repository.Page{}, ErrPageNotFound
 	}
-	if err := s.requireTeamRole(ctx, page.TeamID, actorID, requireEdit); err != nil {
+	if err := requireTeamRole(ctx, s.teams, s.pool, page.TeamID, actorID, requireEdit); err != nil {
 		return repository.Page{}, err
 	}
 	return page, nil
@@ -859,9 +843,4 @@ func pagesUserIDs(pages []repository.Page) []uuid.UUID {
 		out = append(out, p.CreatedBy, p.UpdatedBy)
 	}
 	return out
-}
-
-func isJSONObject(raw json.RawMessage) bool {
-	trimmed := bytes.TrimSpace(raw)
-	return len(trimmed) > 0 && trimmed[0] == '{' && json.Valid(trimmed)
 }

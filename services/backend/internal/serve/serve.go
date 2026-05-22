@@ -6,7 +6,6 @@ package serve
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -26,6 +25,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/vietanhrs/flodraw/services/backend/internal/config"
+	"github.com/vietanhrs/flodraw/services/backend/internal/httputil"
 	"github.com/vietanhrs/flodraw/services/backend/internal/observability"
 	"github.com/vietanhrs/flodraw/services/backend/internal/server"
 )
@@ -141,8 +141,16 @@ func (s *Server) Run(ctx context.Context) error {
 }
 
 func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	httputil.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
+
+// readyzPingTimeout bounds how long /readyz waits for the DB ping. Kept
+// tight (2s) because the load balancer that scrapes /readyz typically
+// runs on a few-second cadence; a hung pool can otherwise stall the
+// probe and trigger flapping. NewPool's startup ping uses a more
+// generous budget (startupPingTimeout) because cold DNS/TLS handshakes
+// are an expected one-time cost.
+const readyzPingTimeout = 2 * time.Second
 
 // handleReadyz reports 200 only when the backend can serve traffic. The
 // only dependency we hard-require is Postgres — a failed ping means
@@ -150,26 +158,26 @@ func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 // bounded so a hung pool cannot stall the load balancer's health check.
 func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
 	if s.pool == nil {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+		httputil.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 		return
 	}
-	pingCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	pingCtx, cancel := context.WithTimeout(r.Context(), readyzPingTimeout)
 	defer cancel()
 	if err := s.pool.Ping(pingCtx); err != nil {
 		s.logger.WarnContext(r.Context(), "readiness probe failed",
 			slog.String("dependency", "postgres"),
 			slog.Any("error", err))
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+		httputil.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{
 			"status": "unready",
 			"reason": "database_unreachable",
 		})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+	httputil.WriteJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 }
 
 func (s *Server) handleVersion(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
+	httputil.WriteJSON(w, http.StatusOK, map[string]any{
 		"version": s.build.Version,
 		"commit":  s.build.Commit,
 		"date":    s.build.Date,
@@ -189,7 +197,8 @@ func (s *Server) tracingMiddleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := propagator.Extract(r.Context(), propagation.HeaderCarrier(r.Header))
-			ctx, span := tracer.Start(ctx, "HTTP "+r.Method,
+			ctx, span := tracer.Start(
+				ctx, "HTTP "+r.Method,
 				trace.WithSpanKind(trace.SpanKindServer),
 				trace.WithAttributes(
 					attribute.String("http.method", r.Method),
@@ -216,7 +225,8 @@ func (s *Server) loggerMiddleware() func(http.Handler) http.Handler {
 				slog.String("request_id", middleware.GetReqID(r.Context())),
 			}
 			if sc := trace.SpanContextFromContext(r.Context()); sc.IsValid() {
-				attrs = append(attrs,
+				attrs = append(
+					attrs,
 					slog.String("trace_id", sc.TraceID().String()),
 					slog.String("span_id", sc.SpanID().String()),
 				)
@@ -267,7 +277,8 @@ func (s *Server) requestLogger() func(http.Handler) http.Handler {
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 			next.ServeHTTP(ww, r)
 
-			s.logger.LogAttrs(r.Context(), slog.LevelInfo, "http request",
+			s.logger.LogAttrs(
+				r.Context(), slog.LevelInfo, "http request",
 				slog.String("method", r.Method),
 				slog.String("path", r.URL.Path),
 				slog.Int("status", ww.Status()),
@@ -283,20 +294,15 @@ func (s *Server) recoverer() func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			defer func() {
 				if rec := recover(); rec != nil {
-					s.logger.ErrorContext(r.Context(), "panic recovered",
+					s.logger.ErrorContext(
+						r.Context(), "panic recovered",
 						slog.Any("panic", rec),
 						slog.String("stack", string(debug.Stack())),
 					)
-					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal_error"})
+					httputil.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal_error"})
 				}
 			}()
 			next.ServeHTTP(w, r)
 		})
 	}
-}
-
-func writeJSON(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
 }

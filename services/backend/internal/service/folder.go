@@ -41,7 +41,7 @@ type CreateFolderInput struct {
 
 // CreateFolder inserts a new folder.
 func (s *FolderService) CreateFolder(ctx context.Context, in CreateFolderInput, actorID uuid.UUID) (repository.Folder, error) {
-	if err := s.requireTeamRole(ctx, in.TeamID, actorID, true); err != nil {
+	if err := requireTeamRole(ctx, s.teams, s.pool, in.TeamID, actorID, true); err != nil {
 		return repository.Folder{}, err
 	}
 	name := strings.TrimSpace(in.Name)
@@ -60,7 +60,7 @@ func (s *FolderService) CreateFolder(ctx context.Context, in CreateFolderInput, 
 // ListFolders returns folders the caller can see.
 func (s *FolderService) ListFolders(ctx context.Context, teamID *uuid.UUID, actorID uuid.UUID) ([]repository.Folder, error) {
 	if teamID != nil {
-		if err := s.requireTeamRole(ctx, *teamID, actorID, false); err != nil {
+		if err := requireTeamRole(ctx, s.teams, s.pool, *teamID, actorID, false); err != nil {
 			return nil, err
 		}
 	}
@@ -80,7 +80,7 @@ func (s *FolderService) GetFolderDetail(ctx context.Context, folderID uuid.UUID,
 		}
 		return nil, err
 	}
-	if err := s.requireTeamRole(ctx, folder.TeamID, actorID, false); err != nil {
+	if err := requireTeamRole(ctx, s.teams, s.pool, folder.TeamID, actorID, false); err != nil {
 		return nil, err
 	}
 	pages, err := pageSvc.ListPages(ctx, ListPagesInput{FolderID: &folderID}, actorID)
@@ -99,7 +99,7 @@ func (s *FolderService) RenameFolder(ctx context.Context, folderID uuid.UUID, na
 		}
 		return repository.Folder{}, err
 	}
-	if err := s.requireTeamRole(ctx, folder.TeamID, actorID, true); err != nil {
+	if err := requireTeamRole(ctx, s.teams, s.pool, folder.TeamID, actorID, true); err != nil {
 		return repository.Folder{}, err
 	}
 	if strings.TrimSpace(name) == "" {
@@ -126,7 +126,7 @@ func (s *FolderService) DeleteFolder(ctx context.Context, folderID, actorID uuid
 		}
 		return err
 	}
-	if err := s.requireTeamRole(ctx, folder.TeamID, actorID, true); err != nil {
+	if err := requireTeamRole(ctx, s.teams, s.pool, folder.TeamID, actorID, true); err != nil {
 		return err
 	}
 	if err := s.folders.SoftDeleteFolder(ctx, s.pool, folderID); err != nil {
@@ -134,20 +134,6 @@ func (s *FolderService) DeleteFolder(ctx context.Context, folderID, actorID uuid
 			return ErrFolderNotFound
 		}
 		return err
-	}
-	return nil
-}
-
-func (s *FolderService) requireTeamRole(ctx context.Context, teamID, userID uuid.UUID, requireEdit bool) error {
-	role, err := s.teams.GetMembership(ctx, s.pool, teamID, userID)
-	if err != nil {
-		if errors.Is(err, repository.ErrNotFound) {
-			return ErrForbidden
-		}
-		return fmt.Errorf("check team membership: %w", err)
-	}
-	if requireEdit && role == "viewer" {
-		return ErrForbidden
 	}
 	return nil
 }

@@ -138,26 +138,25 @@ type ListPagesOptions struct {
 // ListPages returns non-deleted pages visible to the user, applying optional
 // filters. Sorted by pages.updated_at DESC.
 func (r *PageRepo) ListPages(ctx context.Context, q Querier, opts ListPagesOptions) ([]Page, error) {
-	args := []any{opts.UserID}
+	qb := newQueryBuilder()
+	userArg := qb.Add(opts.UserID)
 	sql := `
 SELECT ` + pageColumns + ` FROM pages
 WHERE pages.deleted_at IS NULL
-  AND pages.team_id IN (SELECT team_id FROM team_members WHERE user_id = $1)`
+  AND pages.team_id IN (SELECT team_id FROM team_members WHERE user_id = ` + userArg + `)`
 
 	if opts.TeamID != nil {
-		args = append(args, *opts.TeamID)
-		sql += fmt.Sprintf(" AND pages.team_id = $%d", len(args))
+		sql += " AND pages.team_id = " + qb.Add(*opts.TeamID)
 	}
 	if opts.FolderID != nil {
-		args = append(args, *opts.FolderID)
 		// Join folders so a soft-deleted folder doesn't leak its
 		// membership; deleting a folder is supposed to hide its
 		// contents per docs/technical-design.md L341.
-		sql += fmt.Sprintf(` AND pages.id IN (
+		sql += ` AND pages.id IN (
 			SELECT fp.page_id FROM folder_pages fp
 			JOIN folders f ON f.id = fp.folder_id
-			WHERE fp.folder_id = $%d AND f.deleted_at IS NULL
-		)`, len(args))
+			WHERE fp.folder_id = ` + qb.Add(*opts.FolderID) + ` AND f.deleted_at IS NULL
+		)`
 	}
 	if opts.Published != nil {
 		if *opts.Published {
@@ -167,12 +166,11 @@ WHERE pages.deleted_at IS NULL
 		}
 	}
 	if trimmed := strings.TrimSpace(opts.Query); trimmed != "" {
-		args = append(args, "%"+trimmed+"%")
-		sql += fmt.Sprintf(" AND pages.title ILIKE $%d", len(args))
+		sql += " AND pages.title ILIKE " + qb.Add("%"+trimmed+"%")
 	}
 	sql += " ORDER BY pages.updated_at DESC"
 
-	rows, err := q.Query(ctx, sql, args...)
+	rows, err := q.Query(ctx, sql, qb.Args()...)
 	if err != nil {
 		return nil, fmt.Errorf("list pages: %w", err)
 	}
@@ -266,8 +264,9 @@ SET page_data = $2,
     preview_html = $3,
     updated_by = $4,
     updated_at = now()
-WHERE id = $1 AND deleted_at IS NULL`
-	row := q.QueryRow(ctx, sql+` RETURNING `+pageColumns, id, pageData, previewHTML, updatedBy)
+WHERE id = $1 AND deleted_at IS NULL
+RETURNING ` + pageColumns
+	row := q.QueryRow(ctx, sql, id, pageData, previewHTML, updatedBy)
 	p, err := scanPage(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Page{}, ErrNotFound
