@@ -57,10 +57,37 @@ var truncatedTables = []string{
 }
 
 type harness struct {
-	pool *pgxpool.Pool
-	srv  *httptest.Server
-	cfg  *config.Config
-	hub  *realtime.Hub
+	pool   *pgxpool.Pool
+	srv    *httptest.Server
+	cfg    *config.Config
+	hub    *realtime.Hub
+	emails *recordingVerificationEmailSender
+}
+
+type sentVerificationEmail struct {
+	ToEmail     string
+	DisplayName string
+	RawToken    string
+}
+
+type recordingVerificationEmailSender struct {
+	mu       sync.Mutex
+	messages []sentVerificationEmail
+}
+
+func (s *recordingVerificationEmailSender) SendVerificationEmail(_ context.Context, toEmail, displayName, rawToken string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.messages = append(s.messages, sentVerificationEmail{ToEmail: toEmail, DisplayName: displayName, RawToken: rawToken})
+	return nil
+}
+
+func (s *recordingVerificationEmailSender) Last(t *testing.T) sentVerificationEmail {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	require.NotEmpty(t, s.messages)
+	return s.messages[len(s.messages)-1]
 }
 
 type fakeGoogleProvider struct {
@@ -151,7 +178,8 @@ func newHarness(t *testing.T) *harness {
 			Name: "Google User", Picture: "https://lh3.googleusercontent.com/avatar.png",
 		},
 	})
-	verifSvc := service.NewEmailVerificationService(cfg, logger, pool, users, verifs)
+	emails := &recordingVerificationEmailSender{}
+	verifSvc := service.NewEmailVerificationService(cfg, logger, pool, users, verifs, emails)
 	userSvc := service.NewUserService(pool, users, teams)
 	categorySvc := service.NewCategoryService(pool, categories)
 	templateSvc := service.NewTemplateService(pool, templates, service.NewPreviewHTMLSanitizer())
@@ -178,7 +206,7 @@ func newHarness(t *testing.T) *harness {
 	ts := httptest.NewServer(mux)
 	t.Cleanup(ts.Close)
 
-	return &harness{pool: pool, srv: ts, cfg: cfg, hub: hub}
+	return &harness{pool: pool, srv: ts, cfg: cfg, hub: hub, emails: emails}
 }
 
 func (h *harness) client(t *testing.T) *http.Client {
@@ -287,6 +315,11 @@ func TestE2E_SignupCreatesUserPersonalTeamAndSession(t *testing.T) {
 	is.True(sessionCookie.HttpOnly, "session cookie must be HttpOnly")
 	is.NotEmpty(sessionCookie.Value)
 	is.Positive(sessionCookie.MaxAge)
+
+	sent := h.emails.Last(t)
+	is.Equal("alice@example.com", sent.ToEmail)
+	is.Equal("Alice", sent.DisplayName)
+	is.NotEmpty(sent.RawToken)
 }
 
 func TestE2E_SignupRejectsShortPassword(t *testing.T) {

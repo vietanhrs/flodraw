@@ -18,14 +18,14 @@ import (
 )
 
 // EmailVerificationService owns send-and-confirm flows for email
-// verification. Email delivery itself is stubbed: Send returns the raw token
-// so dev/test can confirm; production wires a mailer in a later step.
+// verification.
 type EmailVerificationService struct {
-	cfg    *config.Config
-	logger *slog.Logger
-	pool   *pgxpool.Pool
-	users  *repository.UserRepo
-	verifs *repository.EmailVerificationRepo
+	cfg         *config.Config
+	logger      *slog.Logger
+	pool        *pgxpool.Pool
+	users       *repository.UserRepo
+	verifs      *repository.EmailVerificationRepo
+	emailSender VerificationEmailSender
 	// inviteAcceptor is wired by SetInviteAcceptor to break the
 	// EmailVerificationService ↔ TeamService cycle. Held atomically so
 	// the setter and the per-request Confirm reads are correctly
@@ -54,8 +54,12 @@ func NewEmailVerificationService(
 	pool *pgxpool.Pool,
 	users *repository.UserRepo,
 	verifs *repository.EmailVerificationRepo,
+	emailSender VerificationEmailSender,
 ) *EmailVerificationService {
-	return &EmailVerificationService{cfg: cfg, logger: logger, pool: pool, users: users, verifs: verifs}
+	return &EmailVerificationService{
+		cfg: cfg, logger: logger, pool: pool, users: users, verifs: verifs,
+		emailSender: emailSender,
+	}
 }
 
 // SetInviteAcceptor wires the invite acceptor after construction. When
@@ -84,8 +88,7 @@ func (s *EmailVerificationService) inviteAcceptorOrNil() InviteAcceptor {
 
 // Send creates a fresh verification token for the user's current email.
 // No-op if the user is already verified (caller returns 202 anyway).
-// Returns the raw token so dev/test can complete the flow; the logger gets
-// the user id but never the token.
+// Returns the raw token so tests can complete the flow.
 func (s *EmailVerificationService) Send(ctx context.Context, userID uuid.UUID) (string, error) {
 	user, err := s.users.GetUserByID(ctx, s.pool, userID)
 	if err != nil {
@@ -111,8 +114,28 @@ func (s *EmailVerificationService) Send(ctx context.Context, userID uuid.UUID) (
 	if err != nil {
 		return "", fmt.Errorf("create verification token: %w", err)
 	}
-	s.logger.InfoContext(ctx, "verification token issued", slog.String("user_id", user.ID.String()))
+	if err := s.SendSignupVerification(ctx, user, token); err != nil {
+		return "", err
+	}
 	return token, nil
+}
+
+// SendSignupVerification delivers the already-created signup verification
+// token. Signup creates this token in the same transaction as the user/session
+// so the user cannot be emailed a token for a rolled-back account.
+func (s *EmailVerificationService) SendSignupVerification(ctx context.Context, user repository.User, rawToken string) error {
+	if user.EmailVerifiedAt != nil || rawToken == "" {
+		return nil
+	}
+	if s.emailSender == nil {
+		s.logger.InfoContext(ctx, "verification email skipped: sender not configured", slog.String("user_id", user.ID.String()))
+		return nil
+	}
+	if err := s.emailSender.SendVerificationEmail(ctx, user.Email, user.DisplayName, rawToken); err != nil {
+		return err
+	}
+	s.logger.InfoContext(ctx, "verification token issued", slog.String("user_id", user.ID.String()))
+	return nil
 }
 
 // Confirm consumes the verification token and marks the user verified. The

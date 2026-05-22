@@ -9,9 +9,11 @@ import {
 } from "@flodraw/contracts";
 import { LoginScreen, type LoginFormValues } from "@flodraw/ui";
 import { useSWRConfig } from "swr";
-import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 
 import { absoluteReturnTo, safeReturnTo } from "@src/utils/returnTo";
+
+import { authPath } from "./authLinks";
 
 export const LoginPage = () => {
   const navigate = useNavigate();
@@ -64,6 +66,12 @@ export const LoginPage = () => {
           inviteToken: searchParams.get("inviteToken"),
         });
       }}
+      footer={
+        <>
+          New to Flodraw?{" "}
+          <Link to={authPath("/signup", searchParams)}>Create an account</Link>
+        </>
+      }
     />
   );
 };
