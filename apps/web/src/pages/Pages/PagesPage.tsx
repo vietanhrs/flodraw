@@ -1,15 +1,6 @@
 import { useMemo, useState } from "react";
 
-import {
-  Button,
-  IconChevronDown,
-  IconColumnsAndRow,
-  IconPlus,
-  IconRows,
-  IconSearch,
-  Text,
-  Toast,
-} from "@flodesk/grain";
+import { Button, IconChevronDown, IconPlus, Text, Toast } from "@flodesk/grain";
 import { EmptyState, ErrorState, LoadingState } from "@flodraw/ui";
 import { useSession } from "@flodraw/contracts";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -29,11 +20,6 @@ export const PagesPage = () => {
   const canEdit = activeTeam ? activeTeam.role !== "viewer" : false;
   const view = searchParams.get("view") === "folders" ? "folders" : "pages";
   const folderId = searchParams.get("folder");
-  const published = searchParams.get("published") === "true" ? true : undefined;
-  const query = searchParams.get("q") ?? "";
-  const [draftQuery, setDraftQuery] = useState(query);
-  const [searchOpen, setSearchOpen] = useState(Boolean(query));
-  const [sortDescending, setSortDescending] = useState(true);
   const [feedback, setFeedback] = useState("");
   const [feedbackVariant, setFeedbackVariant] = useState<"success" | "danger">(
     "success"
@@ -46,26 +32,16 @@ export const PagesPage = () => {
         ? {
             teamId: activeTeam.id,
             folderId: folderId ?? undefined,
-            published,
-            q: query || undefined,
           }
         : null,
-    [activeTeam, folderId, published, query]
+    [activeTeam, folderId]
   );
   const pagesQuery = usePages(pageParams);
   const foldersQuery = useFolders(activeTeam?.id);
   const currentFolderName = folderId
     ? foldersQuery.data?.find((folder) => folder.id === folderId)?.name
     : null;
-  const sortedPages = useMemo(() => {
-    const pages = [...(pagesQuery.data ?? [])];
-    pages.sort((a, b) => {
-      const delta =
-        new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
-      return sortDescending ? delta : -delta;
-    });
-    return pages;
-  }, [pagesQuery.data, sortDescending]);
+  const pages = pagesQuery.data ?? [];
 
   const makeFolder = async () => {
     if (!activeTeam || !canEdit) return;
@@ -108,24 +84,10 @@ export const PagesPage = () => {
     }
   };
 
-  const applySearch = () => {
-    const next = new URLSearchParams(searchParams);
-    if (draftQuery.trim()) next.set("q", draftQuery.trim());
-    else next.delete("q");
-    setSearchParams(next);
-  };
-
   const setView = (nextView: "pages" | "folders") => {
-    const next = new URLSearchParams(searchParams);
+    const next = new URLSearchParams();
+    if (folderId) next.set("folder", folderId);
     if (nextView === "folders") next.set("view", "folders");
-    else next.delete("view");
-    setSearchParams(next);
-  };
-
-  const togglePublishedFilter = () => {
-    const next = new URLSearchParams(searchParams);
-    if (published) next.delete("published");
-    else next.set("published", "true");
     setSearchParams(next);
   };
 
@@ -173,38 +135,6 @@ export const PagesPage = () => {
           </div>
 
           <div className="pages-controls">
-            <button
-              type="button"
-              className="pages-control-button"
-              onClick={() => setSearchOpen((next) => !next)}
-            >
-              <IconSearch width={14} height={14} aria-hidden="true" />
-              Search
-            </button>
-            <button
-              type="button"
-              className="pages-control-button"
-              onClick={() => setSortDescending((next) => !next)}
-            >
-              Sort
-              <IconChevronDown width={12} height={12} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="pages-control-button"
-              onClick={togglePublishedFilter}
-            >
-              {published ? "Published" : "Status"}
-              <IconChevronDown width={12} height={12} aria-hidden="true" />
-            </button>
-            <div className="pages-view-toggle" aria-label="View mode">
-              <button type="button" className="active" aria-label="Grid view">
-                <IconColumnsAndRow width={16} height={16} aria-hidden="true" />
-              </button>
-              <button type="button" aria-label="List view">
-                <IconRows width={16} height={16} aria-hidden="true" />
-              </button>
-            </div>
             {canEdit ? (
               <Button
                 className="pages-new-button"
@@ -220,24 +150,6 @@ export const PagesPage = () => {
             ) : null}
           </div>
         </div>
-
-        {searchOpen ? (
-          <div className="pages-search" role="search">
-            <input
-              className="fd-input"
-              value={draftQuery}
-              placeholder="Search pages"
-              aria-label="Search pages"
-              onChange={(event) => setDraftQuery(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") applySearch();
-              }}
-            />
-            <Button variant="neutral" size="m" onClick={applySearch}>
-              Search
-            </Button>
-          </div>
-        ) : null}
 
         {view === "folders" ? (
           <div className="folders-grid">
@@ -261,8 +173,7 @@ export const PagesPage = () => {
                   folder.id === folderId ? "folder-card active" : "folder-card"
                 }
                 onClick={() => {
-                  const next = new URLSearchParams(searchParams);
-                  next.delete("view");
+                  const next = new URLSearchParams();
                   next.set("folder", folder.id);
                   setSearchParams(next);
                 }}
@@ -278,7 +189,7 @@ export const PagesPage = () => {
           </div>
         ) : pagesQuery.isLoading ? (
           <LoadingState title="Loading pages" />
-        ) : !sortedPages.length ? (
+        ) : !pages.length ? (
           <EmptyState
             title="No pages yet"
             body={
@@ -298,7 +209,7 @@ export const PagesPage = () => {
         ) : (
           <>
             <div className="pages-grid">
-              {sortedPages.map((page) => (
+              {pages.map((page) => (
                 <PageCard
                   key={page.id}
                   canEdit={canEdit}
@@ -318,7 +229,7 @@ export const PagesPage = () => {
                 <IconChevronDown width={12} height={12} aria-hidden="true" />
               </button>
               <span>
-                1 - {sortedPages.length} of {sortedPages.length} total
+                1 - {pages.length} of {pages.length} total
               </span>
             </div>
           </>
