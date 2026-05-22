@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -15,6 +16,14 @@ func TestVerificationURLUsesConfiguredBase(t *testing.T) {
 	got, err := verificationURL(cfg, "raw-token")
 	require.NoError(t, err)
 	require.Equal(t, "https://app.example.com/auth/email/verify?returnTo=%2Fpages&token=raw-token", got)
+}
+
+func TestVerificationEmailSenderReturnsQueueFull(t *testing.T) {
+	sender := &verificationEmailSender{queue: make(chan verificationEmailJob, 1)}
+	sender.queue <- verificationEmailJob{}
+
+	err := sender.SendVerificationEmail(context.Background(), "user@example.com", "User", "raw-token")
+	require.ErrorIs(t, err, ErrEmailQueueFull)
 }
 
 func TestVerificationURLFallsBackToPublicOrigin(t *testing.T) {

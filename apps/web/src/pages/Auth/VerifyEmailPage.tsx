@@ -13,6 +13,8 @@ import { useSWRConfig } from "swr";
 
 import { safeReturnTo } from "@src/utils/returnTo";
 
+import { authPath } from "./authLinks";
+
 export const VerifyEmailPage = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -36,10 +38,13 @@ export const VerifyEmailPage = () => {
     const confirm = async () => {
       try {
         await authService().confirmVerification(token);
-        if (hasSession) {
+        try {
           const result = await authService().me();
           setSession({ ...result.user, isAdmin: result.isAdmin }, result.teams);
           await mutate("session.me", result, { revalidate: false });
+        } catch {
+          // The verification route is public, so a user may open the link
+          // without the session cookie in this browser.
         }
         if (!cancelled) setStatus("success");
       } catch (err) {
@@ -53,7 +58,7 @@ export const VerifyEmailPage = () => {
     return () => {
       cancelled = true;
     };
-  }, [hasSession, mutate, setSession, token]);
+  }, [mutate, setSession, token]);
 
   if (status === "loading") {
     return <LoadingState title="Verifying email" />;
@@ -80,7 +85,7 @@ export const VerifyEmailPage = () => {
           Continue to workspace
         </Button>
       ) : (
-        <Link to="/login">Sign in</Link>
+        <Link to={authPath("/login", searchParams)}>Sign in</Link>
       )}
     </AuthShell>
   );
