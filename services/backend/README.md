@@ -71,7 +71,7 @@ make lint               # golangci-lint run ./...
 
 ## Auth & sessions
 
-Step 6 implements `/v1/auth/{csrf,signup,login,logout,email/verification,email/verification/confirm}` and `/v1/me`. Google OAuth routes return 501 (lands in a follow-up). See [`docs/technical-design.md`](../../docs/technical-design.md#auth-and-authorization) for the model and [`docs/api/openapi.yaml`](../../docs/api/openapi.yaml) for the wire contracts.
+The backend implements `/v1/auth/{csrf,signup,login,logout,email/verification,email/verification/confirm,google/start,google/callback}` and `/v1/me`. See [`docs/technical-design.md`](../../docs/technical-design.md#auth-and-authorization) for the model and [`docs/api/openapi.yaml`](../../docs/api/openapi.yaml) for the wire contracts.
 
 - **Passwords**: argon2id, PHC format, OWASP-recommended parameters. Tunable via `FLODRAW_AUTH_ARGON2_*`.
 - **Sessions**: 32-byte token from `crypto/rand` in an `HttpOnly + Secure + SameSite` cookie; only the SHA-256 hash lives in Postgres.
@@ -84,6 +84,10 @@ Required env (see [`.env.example`](.env.example)):
 ```bash
 FLODRAW_DATABASE_DSN=postgres://flodraw:flodraw@localhost:5432/flodraw?sslmode=disable
 FLODRAW_AUTH_CSRF_SECRET=<at least 32 bytes>
+FLODRAW_AUTH_GOOGLE_CLIENT_ID=<Google OAuth client id>
+FLODRAW_AUTH_GOOGLE_CLIENT_SECRET=<Google OAuth client secret>
+FLODRAW_AUTH_GOOGLE_REDIRECT_URL=http://localhost:8080/v1/auth/google/callback
+FLODRAW_AUTH_GOOGLE_ALLOWED_RETURN_ORIGINS=http://localhost:5173,http://localhost:5174
 ```
 
 ## Database & migrations

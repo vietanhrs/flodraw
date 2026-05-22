@@ -11,6 +11,8 @@ import {
 } from '@flodraw/ui'
 import {
   authService,
+  errorMessageForCode,
+  startGoogleSignIn,
   toApiError,
   useLogout,
   useSession,
@@ -39,7 +41,10 @@ const AdminAuthGate = () => {
     password: '',
   })
   const [isLoggingIn, setIsLoggingIn] = useState(false)
-  const [loginError, setLoginError] = useState<string | null>(null)
+  const [loginError, setLoginError] = useState<string | null>(() => {
+    const errorCode = new URLSearchParams(window.location.search).get('error')
+    return errorCode ? errorMessageForCode(errorCode) : null
+  })
 
   if (session.isLoading) {
     return (
@@ -72,7 +77,9 @@ const AdminAuthGate = () => {
         error={loginError}
         onSubmit={submitLogin}
         onGoogle={() => {
-          window.location.assign('/v1/auth/google/start')
+          startGoogleSignIn({
+            returnTo: new URL('/', window.location.origin).toString(),
+          })
         }}
       />
     )

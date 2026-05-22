@@ -1,0 +1,5 @@
+BEGIN;
+
+DROP TABLE IF EXISTS oauth_states CASCADE;
+
+COMMIT;

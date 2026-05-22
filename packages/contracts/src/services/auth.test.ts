@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { authService } from './auth'
+import { authService, googleStartUrl } from './auth'
 
 const authResponse = {
   user: {
@@ -57,5 +57,16 @@ describe('authService', () => {
       },
       { method: 'get', url: '/me' },
     ])
+  })
+
+  it('builds the Google OAuth start URL with return target and invite token', () => {
+    expect(
+      googleStartUrl({
+        returnTo: 'http://localhost:5173/pages',
+        inviteToken: 'invite-token',
+      }),
+    ).toBe(
+      '/v1/auth/google/start?returnTo=http%3A%2F%2Flocalhost%3A5173%2Fpages&inviteToken=invite-token',
+    )
   })
 })

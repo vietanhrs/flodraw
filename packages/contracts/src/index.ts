@@ -20,7 +20,8 @@ export {
   errorMessageForCode,
   toApiError,
 } from './services/http'
-export { authService } from './services/auth'
+export { authService, googleStartUrl, startGoogleSignIn } from './services/auth'
+export type { GoogleStartOptions } from './services/auth'
 export { adminService } from './services/admin'
 export { catalogService } from './services/catalog'
 export { pageService } from './services/pages'

@@ -45,6 +45,35 @@ RETURNING id, created_at, updated_at`
 	return u, nil
 }
 
+// GetOrCreateOAuthUser inserts a verified OAuth user or returns the existing
+// row when another signup/login path already owns the same email. The created
+// flag is true only when this call inserted the row.
+func (r *UserRepo) GetOrCreateOAuthUser(ctx context.Context, q Querier, u User) (User, bool, error) {
+	const sql = `
+WITH inserted AS (
+  INSERT INTO users (email, display_name, avatar_url, password_hash, email_verified_at)
+  VALUES ($1, $2, $3, NULL, $4)
+  ON CONFLICT (email) DO NOTHING
+  RETURNING ` + userColumns + `
+)
+SELECT ` + userColumns + `, true AS created
+FROM inserted
+UNION ALL
+SELECT ` + userColumns + `, false AS created
+FROM users
+WHERE email = $1 AND NOT EXISTS (SELECT 1 FROM inserted)
+LIMIT 1`
+	var created bool
+	row := q.QueryRow(ctx, sql, u.Email, u.DisplayName, u.AvatarURL, u.EmailVerifiedAt)
+	if err := row.Scan(&u.ID, &u.Email, &u.DisplayName, &u.AvatarURL, &u.PasswordHash, &u.EmailVerifiedAt, &u.CreatedAt, &u.UpdatedAt, &created); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return User{}, false, ErrNotFound
+		}
+		return User{}, false, fmt.Errorf("get or create oauth user: %w", err)
+	}
+	return u, created, nil
+}
+
 const userColumns = `id, email, display_name, avatar_url, password_hash, email_verified_at, created_at, updated_at`
 
 func scanUser(row pgx.Row) (User, error) {
@@ -87,6 +116,25 @@ func (r *UserRepo) MarkEmailVerified(ctx context.Context, q Querier, userID uuid
 	tag, err := q.Exec(ctx, `UPDATE users SET email_verified_at = $2, updated_at = now() WHERE id = $1 AND email_verified_at IS NULL`, userID, at)
 	if err != nil {
 		return fmt.Errorf("mark email verified: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// UpdateOAuthProfile fills lightweight profile fields learned from an OAuth
+// provider without overwriting an existing avatar with an empty value.
+func (r *UserRepo) UpdateOAuthProfile(ctx context.Context, q Querier, userID uuid.UUID, displayName string, avatarURL *string) error {
+	const sql = `
+UPDATE users
+SET display_name = CASE WHEN $2 <> '' THEN $2 ELSE display_name END,
+    avatar_url = COALESCE($3, avatar_url),
+    updated_at = now()
+WHERE id = $1`
+	tag, err := q.Exec(ctx, sql, userID, displayName, avatarURL)
+	if err != nil {
+		return fmt.Errorf("update oauth profile: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound

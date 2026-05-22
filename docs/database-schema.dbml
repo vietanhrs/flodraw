@@ -63,6 +63,22 @@ Table email_verification_tokens {
   }
 }
 
+Table oauth_states {
+  id uuid [pk, default: `gen_random_uuid()`]
+  provider text [not null]
+  state_hash text [not null, unique]
+  return_url text [not null]
+  invite_token_hash text
+  expires_at timestamptz [not null]
+  consumed_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (provider, state_hash) [name: 'idx_oauth_states_provider_state']
+    expires_at [name: 'idx_oauth_states_expires']
+  }
+}
+
 Table admins {
   user_id uuid [pk]
   created_at timestamptz [not null, default: `now()`]

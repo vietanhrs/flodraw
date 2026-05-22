@@ -96,6 +96,9 @@ export const errorMessageForCode = (code: string): string => {
     invite_token_expired: 'This invite link has expired.',
     invite_not_pending: 'This invite can no longer be accepted.',
     invite_email_mismatch: 'This invite belongs to a different email address.',
+    oauth_denied: 'Google sign-in was cancelled.',
+    oauth_not_configured: 'Google sign-in is not configured yet.',
+    oauth_state_invalid: 'Google sign-in expired. Please try again.',
     page_has_crdt_state:
       'This page is being edited in realtime. Continue through the collaboration editor.',
   }
