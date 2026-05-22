@@ -192,12 +192,22 @@ func TestE2E_ListIncomingInvitesAndAcceptByID(t *testing.T) {
 	must.Equal(http.StatusOK, resp.StatusCode, "body: %s", body)
 	var me struct {
 		Teams []struct {
-			ID   string `json:"id"`
-			Role string `json:"role"`
+			ID               string `json:"id"`
+			Role             string `json:"role"`
+			OwnerDisplayName string `json:"ownerDisplayName"`
 		} `json:"teams"`
 	}
 	must.NoError(json.Unmarshal(body, &me))
 	is.Len(me.Teams, 2)
+	foundInvitedTeam := false
+	for _, team := range me.Teams {
+		if team.ID == owner.teamID {
+			foundInvitedTeam = true
+			is.Equal("editor", team.Role)
+			is.Equal("owner-incoming@example.com", team.OwnerDisplayName)
+		}
+	}
+	is.True(foundInvitedTeam)
 }
 
 func TestE2E_CancelInvite(t *testing.T) {

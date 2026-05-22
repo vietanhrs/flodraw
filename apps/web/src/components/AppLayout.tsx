@@ -41,7 +41,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
               >
                 {teams.map((team) => (
                   <option key={team.id} value={team.id}>
-                    {teamSelectLabel(team, teams)}
+                    {teamSelectLabel(team)}
                   </option>
                 ))}
               </select>

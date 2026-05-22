@@ -18,6 +18,7 @@ export interface Team {
   id: string
   name: string
   ownerUserId: string
+  ownerDisplayName?: string
   role: 'owner' | 'editor' | 'viewer'
 }
 

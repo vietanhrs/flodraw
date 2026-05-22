@@ -1287,6 +1287,8 @@ components:
         ownerUserId:
           type: string
           format: uuid
+        ownerDisplayName:
+          type: string
     UserTeam:
       allOf:
         - $ref: '#/components/schemas/Team'
