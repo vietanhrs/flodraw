@@ -1,6 +1,6 @@
 # Database Schema
 
-Assumption: PostgreSQL.
+PostgreSQL.
 
 The schema separates metadata from page content. Page content uses the existing `PageData` shape from `flodesk-draw` as versioned JSON. Realtime collaboration stores compacted document state plus append-only updates.
 
