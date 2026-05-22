@@ -1,15 +1,15 @@
-import { Stack, Text } from '@flodesk/grain'
+import { Stack, Text } from "@flodesk/grain";
 
-import type { TemplateSummary } from '@src/types/api'
+import type { TemplateSummary } from "@src/types/api";
 
-const TEMPLATE_PREVIEW_WIDTH = 600
-const TEMPLATE_PREVIEW_HEIGHT = 785
+const TEMPLATE_PREVIEW_WIDTH = 600;
+const TEMPLATE_PREVIEW_HEIGHT = 785;
 
 interface TemplateCardProps {
-  template: TemplateSummary
-  categoryName: string
-  isCreating?: boolean
-  onUse: (templateId: string) => void
+  template: TemplateSummary;
+  categoryName: string;
+  isCreating?: boolean;
+  onUse: (templateId: string) => void;
 }
 
 export const TemplateCard = ({
@@ -23,7 +23,7 @@ export const TemplateCard = ({
       <div className="tpl-card__preview">
         <iframe
           title={`${template.name} preview`}
-          srcDoc={template.previewHtml ?? ''}
+          srcDoc={template.previewHtml ?? ""}
           aria-hidden="true"
           tabIndex={-1}
           loading="lazy"
@@ -43,7 +43,7 @@ export const TemplateCard = ({
           onClick={() => onUse(template.id)}
         >
           <span className="tpl-card__button">
-            {isCreating ? 'Creating' : 'Use template'}
+            {isCreating ? "Creating" : "Use template"}
           </span>
         </button>
       </div>
@@ -63,5 +63,5 @@ export const TemplateCard = ({
         </Text>
       </Stack>
     </Stack>
-  )
-}
+  );
+};

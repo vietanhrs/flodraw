@@ -1,24 +1,24 @@
-import { Button, Modal, Text } from '@flodesk/grain'
-import type { ReactNode } from 'react'
+import { Button, Modal, Text } from "@flodesk/grain";
+import type { ReactNode } from "react";
 
 interface ConfirmDialogProps {
-  isOpen: boolean
-  title: string
-  body: ReactNode
-  confirmLabel?: string
-  cancelLabel?: string
-  isDestructive?: boolean
-  isWorking?: boolean
-  onConfirm: () => void
-  onClose: () => void
+  isOpen: boolean;
+  title: string;
+  body: ReactNode;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  isDestructive?: boolean;
+  isWorking?: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
 }
 
 export const ConfirmDialog = ({
   isOpen,
   title,
   body,
-  confirmLabel = 'Confirm',
-  cancelLabel = 'Cancel',
+  confirmLabel = "Confirm",
+  cancelLabel = "Cancel",
   isDestructive,
   isWorking,
   onConfirm,
@@ -40,7 +40,7 @@ export const ConfirmDialog = ({
         {cancelLabel}
       </Button>
       <Button
-        variant={isDestructive ? 'danger' : 'accent'}
+        variant={isDestructive ? "danger" : "accent"}
         size="m"
         onClick={onConfirm}
         isDisabled={isWorking}
@@ -50,8 +50,8 @@ export const ConfirmDialog = ({
       </Button>
     </div>
   </Modal>
-)
+);
 
 export const DestructiveActionDialog = (
-  props: Omit<ConfirmDialogProps, 'isDestructive'>,
-) => <ConfirmDialog {...props} isDestructive />
+  props: Omit<ConfirmDialogProps, "isDestructive">,
+) => <ConfirmDialog {...props} isDestructive />;

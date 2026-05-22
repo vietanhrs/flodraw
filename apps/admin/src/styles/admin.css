@@ -66,7 +66,10 @@
 
 .admin-table__row {
   display: grid;
-  grid-template-columns: minmax(180px, 1.4fr) minmax(160px, 1fr) 96px 120px 112px;
+  grid-template-columns: minmax(180px, 1.4fr) minmax(
+      160px,
+      1fr
+    ) 96px 120px 112px;
   gap: 16px;
   align-items: center;
   min-height: 64px;
@@ -113,7 +116,10 @@
 
 .admin-template-form__grid {
   display: grid;
-  grid-template-columns: minmax(240px, 0.9fr) minmax(280px, 1fr) minmax(280px, 0.8fr);
+  grid-template-columns: minmax(240px, 0.9fr) minmax(280px, 1fr) minmax(
+      280px,
+      0.8fr
+    );
   gap: 24px;
   align-items: start;
 }

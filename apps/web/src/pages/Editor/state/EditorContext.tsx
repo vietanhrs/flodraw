@@ -34,10 +34,7 @@ interface EditorHistoryContextValue {
   canRedo: boolean;
 }
 
-export const EditorProvider = ({
-  initialPage,
-  children,
-}: ProviderProps) => {
+export const EditorProvider = ({ initialPage, children }: ProviderProps) => {
   useLayoutEffect(() => {
     initializeEditorStore({ initialPage });
   }, [initialPage]);

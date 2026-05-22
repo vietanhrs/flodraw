@@ -1,12 +1,12 @@
-import { apiClient, authService, toApiError } from '@flodraw/contracts'
+import { apiClient, authService, toApiError } from "@flodraw/contracts";
 
-export { apiClient, toApiError }
+export { apiClient, toApiError };
 
 export const ensureMutationCsrf = async () => {
-  await authService().ensureCsrf()
-}
+  await authService().ensureCsrf();
+};
 
 export const runMutation = async <T>(request: () => Promise<T>) => {
-  await ensureMutationCsrf()
-  return request()
-}
+  await ensureMutationCsrf();
+  return request();
+};

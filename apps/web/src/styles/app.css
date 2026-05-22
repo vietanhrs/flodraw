@@ -47,7 +47,7 @@
   color: var(--grn-color-shade13);
 }
 
-.app-nav a[aria-disabled='true'] {
+.app-nav a[aria-disabled="true"] {
   pointer-events: none;
 }
 
@@ -274,8 +274,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background:
-    linear-gradient(#eef0e9 0 58%, #f6f2eb 58% 100%);
+  background: linear-gradient(#eef0e9 0 58%, #f6f2eb 58% 100%);
   color: #a79f94;
   font-size: 72px;
   text-transform: uppercase;

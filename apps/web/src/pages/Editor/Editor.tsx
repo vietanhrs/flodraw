@@ -1,76 +1,76 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { Flex, Toast } from '@flodesk/grain'
-import { ErrorState, LoadingState, PublicPreview } from '@flodraw/ui'
-import { useSession } from '@flodraw/contracts'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Flex, Toast } from "@flodesk/grain";
+import { ErrorState, LoadingState, PublicPreview } from "@flodraw/ui";
+import { useSession } from "@flodraw/contracts";
+import { useNavigate, useParams } from "react-router-dom";
 
-import { usePage, usePageMutations } from '@src/hooks/usePages'
-import { usePageCollaboration } from '@src/hooks/usePageCollaboration'
-import type { Page } from '@src/types/api'
+import { usePage, usePageMutations } from "@src/hooks/usePages";
+import { usePageCollaboration } from "@src/hooks/usePageCollaboration";
+import type { Page } from "@src/types/api";
 
-import './editor.css'
-import { Canvas } from './components/Canvas/Canvas'
-import { ConfigPane } from './components/ConfigPane/ConfigPane'
-import { ElementMenu } from './components/ElementMenu/ElementMenu'
-import { Header } from './components/Header/Header'
-import { DragProvider } from './state/DragContext'
+import "./editor.css";
+import { Canvas } from "./components/Canvas/Canvas";
+import { ConfigPane } from "./components/ConfigPane/ConfigPane";
+import { ElementMenu } from "./components/ElementMenu/ElementMenu";
+import { Header } from "./components/Header/Header";
+import { DragProvider } from "./state/DragContext";
 import {
   EditorProvider,
   useEditorActions,
   useEditorDocument,
-} from './state/EditorContext'
+} from "./state/EditorContext";
 import {
   backendPageToEditorPage,
   editorPageToBackendPageData,
-} from './backendPageAdapter'
-import { buildHtml } from './exporter/buildHtml'
+} from "./backendPageAdapter";
+import { buildHtml } from "./exporter/buildHtml";
 
-const MOBILE_EDITOR_QUERY = '(max-width: 767px)'
-const TITLE_SYNC_DELAY_MS = 600
+const MOBILE_EDITOR_QUERY = "(max-width: 767px)";
+const TITLE_SYNC_DELAY_MS = 600;
 
 const useIsMobileEditorChrome = () => {
   const [isMobile, setIsMobile] = useState(() =>
-    typeof window === 'undefined' || !window.matchMedia
+    typeof window === "undefined" || !window.matchMedia
       ? false
-      : window.matchMedia(MOBILE_EDITOR_QUERY).matches,
-  )
+      : window.matchMedia(MOBILE_EDITOR_QUERY).matches
+  );
 
   useEffect(() => {
-    if (!window.matchMedia) return
-    const query = window.matchMedia(MOBILE_EDITOR_QUERY)
-    const sync = () => setIsMobile(query.matches)
-    sync()
-    query.addEventListener('change', sync)
-    return () => query.removeEventListener('change', sync)
-  }, [])
+    if (!window.matchMedia) return;
+    const query = window.matchMedia(MOBILE_EDITOR_QUERY);
+    const sync = () => setIsMobile(query.matches);
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
 
-  return isMobile
-}
+  return isMobile;
+};
 
 interface EditorShellProps {
-  pageRecord: Page
+  pageRecord: Page;
 }
 
 const EditorShell = ({ pageRecord }: EditorShellProps) => {
-  const navigate = useNavigate()
-  const { user, teams } = useSession()
-  const { page } = useEditorDocument()
-  const { resetTo } = useEditorActions()
-  const { updatePage, publishPage, unpublishPage } = usePageMutations()
-  const isMobileEditorChrome = useIsMobileEditorChrome()
-  const [feedback, setFeedback] = useState('')
-  const [isPublishing, setPublishing] = useState(false)
-  const lastSyncedTitleRef = useRef(pageRecord.title)
-  const pageTeam = teams.find((team) => team.id === pageRecord.teamId)
-  const canEdit = pageTeam ? pageTeam.role !== 'viewer' : false
+  const navigate = useNavigate();
+  const { user, teams } = useSession();
+  const { page } = useEditorDocument();
+  const { resetTo } = useEditorActions();
+  const { updatePage, publishPage, unpublishPage } = usePageMutations();
+  const isMobileEditorChrome = useIsMobileEditorChrome();
+  const [feedback, setFeedback] = useState("");
+  const [isPublishing, setPublishing] = useState(false);
+  const lastSyncedTitleRef = useRef(pageRecord.title);
+  const pageTeam = teams.find((team) => team.id === pageRecord.teamId);
+  const canEdit = pageTeam ? pageTeam.role !== "viewer" : false;
 
   const handleRemotePage = useCallback(
     (remotePage: typeof page) => {
-      resetTo(remotePage)
+      resetTo(remotePage);
     },
-    [resetTo],
-  )
+    [resetTo]
+  );
 
   const collaboration = usePageCollaboration({
     enabled: canEdit && Boolean(user),
@@ -80,21 +80,21 @@ const EditorShell = ({ pageRecord }: EditorShellProps) => {
     onRemotePage: handleRemotePage,
     pageDataSnapshot: editorPageToBackendPageData,
     previewHtmlSnapshot: buildHtml,
-  })
+  });
 
   useEffect(() => {
-    if (!canEdit) return
-    if (!page.title.trim()) return
-    if (page.title === lastSyncedTitleRef.current) return
+    if (!canEdit) return;
+    if (!page.title.trim()) return;
+    if (page.title === lastSyncedTitleRef.current) return;
 
     const timeout = window.setTimeout(() => {
       void updatePage(pageRecord.id, { title: page.title }).then(() => {
-        lastSyncedTitleRef.current = page.title
-      })
-    }, TITLE_SYNC_DELAY_MS)
+        lastSyncedTitleRef.current = page.title;
+      });
+    }, TITLE_SYNC_DELAY_MS);
 
-    return () => window.clearTimeout(timeout)
-  }, [canEdit, page.title, pageRecord.id, updatePage])
+    return () => window.clearTimeout(timeout);
+  }, [canEdit, page.title, pageRecord.id, updatePage]);
 
   if (!canEdit) {
     return (
@@ -117,7 +117,7 @@ const EditorShell = ({ pageRecord }: EditorShellProps) => {
           isPublishing={false}
           pageTitle={page.title}
           publishedUrl={pageRecord.publishedUrl}
-          onBack={() => navigate('/pages')}
+          onBack={() => navigate("/pages")}
           onPublish={() => undefined}
           onUnpublish={() => undefined}
         />
@@ -128,48 +128,48 @@ const EditorShell = ({ pageRecord }: EditorShellProps) => {
           />
         </main>
       </Flex>
-    )
+    );
   }
 
   const publish = async () => {
-    setPublishing(true)
+    setPublishing(true);
     try {
       if (page.title.trim() && page.title !== lastSyncedTitleRef.current) {
-        await updatePage(pageRecord.id, { title: page.title })
-        lastSyncedTitleRef.current = page.title
+        await updatePage(pageRecord.id, { title: page.title });
+        lastSyncedTitleRef.current = page.title;
       }
-      await collaboration.flushPendingUpdates()
-      const collaborationUpdate = collaboration.encodeSnapshotUpdate(page)
+      await collaboration.flushPendingUpdates();
+      const collaborationUpdate = collaboration.encodeSnapshotUpdate(page);
       const next = await publishPage(pageRecord.id, {
         pageData: editorPageToBackendPageData(page),
         previewHtml: buildHtml(page),
         collaborationUpdate,
-      })
+      });
       setFeedback(
         next.publishedUrl
           ? `Published to ${next.publishedUrl}`
-          : 'Page published.',
-      )
+          : "Page published."
+      );
     } catch (error) {
-      console.error('Publish failed', error)
-      setFeedback('Could not publish this page. Please try again.')
+      console.error("Publish failed", error);
+      setFeedback("Could not publish this page. Please try again.");
     } finally {
-      setPublishing(false)
+      setPublishing(false);
     }
-  }
+  };
 
   const unpublish = async () => {
-    setPublishing(true)
+    setPublishing(true);
     try {
-      await unpublishPage(pageRecord.id)
-      setFeedback('Page unpublished.')
+      await unpublishPage(pageRecord.id);
+      setFeedback("Page unpublished.");
     } catch (error) {
-      console.error('Unpublish failed', error)
-      setFeedback('Could not unpublish this page. Please try again.')
+      console.error("Unpublish failed", error);
+      setFeedback("Could not unpublish this page. Please try again.");
     } finally {
-      setPublishing(false)
+      setPublishing(false);
     }
-  }
+  };
 
   return (
     <Flex
@@ -180,7 +180,7 @@ const EditorShell = ({ pageRecord }: EditorShellProps) => {
       width="100%"
       backgroundColor="background2"
       className={
-        isMobileEditorChrome ? 'edt-shell edt-shell--mobile' : 'edt-shell'
+        isMobileEditorChrome ? "edt-shell edt-shell--mobile" : "edt-shell"
       }
     >
       <Header
@@ -192,12 +192,12 @@ const EditorShell = ({ pageRecord }: EditorShellProps) => {
         isPublishing={isPublishing}
         pageTitle={page.title}
         publishedUrl={pageRecord.publishedUrl}
-        onBack={() => navigate('/pages')}
+        onBack={() => navigate("/pages")}
         onPublish={() => {
-          void publish()
+          void publish();
         }}
         onUnpublish={() => {
-          void unpublish()
+          void unpublish();
         }}
       />
       {isMobileEditorChrome && (
@@ -220,26 +220,26 @@ const EditorShell = ({ pageRecord }: EditorShellProps) => {
       </Flex>
       <Toast
         isOpen={feedback.length > 0}
-        variant={feedback.startsWith('Could not') ? 'danger' : 'success'}
+        variant={feedback.startsWith("Could not") ? "danger" : "success"}
         dismissTimeout={5000}
-        onDismiss={() => setFeedback('')}
+        onDismiss={() => setFeedback("")}
       >
         <span role="status">{feedback}</span>
       </Toast>
     </Flex>
-  )
-}
+  );
+};
 
 export const Editor = () => {
-  const params = useParams<{ pageId?: string }>()
-  const { data, error, isLoading } = usePage(params.pageId)
+  const params = useParams<{ pageId?: string }>();
+  const { data, error, isLoading } = usePage(params.pageId);
   const initialPage = useMemo(
     () => (data ? backendPageToEditorPage(data) : null),
-    [data],
-  )
+    [data]
+  );
 
   if (!params.pageId) {
-    return <ErrorState title="Page not found" body="Open a page to edit it." />
+    return <ErrorState title="Page not found" body="Open a page to edit it." />;
   }
 
   if (error) {
@@ -248,11 +248,11 @@ export const Editor = () => {
         title="Could not load page"
         body="Refresh the page or go back to your pages list."
       />
-    )
+    );
   }
 
   if (isLoading || !data || !initialPage) {
-    return <LoadingState title="Loading page" />
+    return <LoadingState title="Loading page" />;
   }
 
   return (
@@ -261,5 +261,5 @@ export const Editor = () => {
         <EditorShell pageRecord={data} />
       </DragProvider>
     </EditorProvider>
-  )
-}
+  );
+};

@@ -8,8 +8,8 @@ import {
   Stack,
   Text,
   TextInput,
-} from '@flodesk/grain'
-import { useMemo, useState } from 'react'
+} from "@flodesk/grain";
+import { useMemo, useState } from "react";
 
 import {
   DestructiveActionDialog,
@@ -17,24 +17,24 @@ import {
   ErrorState,
   LoadingState,
   TemplatePreviewCard,
-} from '@flodraw/ui'
-import { useAdminCatalogMutations } from '@src/hooks/useAdminCatalog'
+} from "@flodraw/ui";
+import { useAdminCatalogMutations } from "@src/hooks/useAdminCatalog";
 import type {
   Category,
   Template,
   UpsertTemplatePayload,
-} from '@src/services/adminCatalog'
-import { StatusPill } from '@src/components/StatusPill'
-import { TemplateForm } from '@src/components/TemplateForm'
+} from "@src/services/adminCatalog";
+import { StatusPill } from "@src/components/StatusPill";
+import { TemplateForm } from "@src/components/TemplateForm";
 
 interface TemplatesPageProps {
-  categories?: Category[]
-  templates?: Template[]
-  isLoading?: boolean
-  error?: unknown
+  categories?: Category[];
+  templates?: Template[];
+  isLoading?: boolean;
+  error?: unknown;
 }
 
-const allCategoriesOption = { value: 'all', content: 'All categories' }
+const allCategoriesOption = { value: "all", content: "All categories" };
 
 export const TemplatesPage = ({
   categories = [],
@@ -42,18 +42,18 @@ export const TemplatesPage = ({
   isLoading,
   error,
 }: TemplatesPageProps) => {
-  const [query, setQuery] = useState('')
-  const [categoryId, setCategoryId] = useState('all')
-  const [editing, setEditing] = useState<Template | null>(null)
-  const [deactivating, setDeactivating] = useState<Template | null>(null)
-  const [isFormOpen, setIsFormOpen] = useState(false)
-  const [isWorking, setIsWorking] = useState(false)
-  const { saveTemplate, deactivateTemplate } = useAdminCatalogMutations()
+  const [query, setQuery] = useState("");
+  const [categoryId, setCategoryId] = useState("all");
+  const [editing, setEditing] = useState<Template | null>(null);
+  const [deactivating, setDeactivating] = useState<Template | null>(null);
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [isWorking, setIsWorking] = useState(false);
+  const { saveTemplate, deactivateTemplate } = useAdminCatalogMutations();
 
   const categoryById = useMemo(
     () => new Map(categories.map((category) => [category.id, category])),
-    [categories],
-  )
+    [categories]
+  );
 
   const categoryOptions = useMemo(
     () => [
@@ -63,63 +63,63 @@ export const TemplatesPage = ({
         content: category.name,
       })),
     ],
-    [categories],
-  )
+    [categories]
+  );
 
   const filteredTemplates = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase()
+    const normalizedQuery = query.trim().toLowerCase();
     return templates
       .filter((template) =>
-        categoryId === 'all' ? true : template.categoryId === categoryId,
+        categoryId === "all" ? true : template.categoryId === categoryId
       )
       .filter((template) => {
-        if (!normalizedQuery) return true
-        return [template.name, template.slug, template.description ?? '']
-          .join(' ')
+        if (!normalizedQuery) return true;
+        return [template.name, template.slug, template.description ?? ""]
+          .join(" ")
           .toLowerCase()
-          .includes(normalizedQuery)
+          .includes(normalizedQuery);
       })
       .sort(
         (left, right) =>
           (left.sortOrder ?? 0) - (right.sortOrder ?? 0) ||
-          left.name.localeCompare(right.name),
-      )
-  }, [categoryId, query, templates])
+          left.name.localeCompare(right.name)
+      );
+  }, [categoryId, query, templates]);
 
   const openCreate = () => {
-    setEditing(null)
-    setIsFormOpen(true)
-  }
+    setEditing(null);
+    setIsFormOpen(true);
+  };
 
   const openEdit = (template: Template) => {
-    setEditing(template)
-    setIsFormOpen(true)
-  }
+    setEditing(template);
+    setIsFormOpen(true);
+  };
 
   const submit = async (payload: UpsertTemplatePayload) => {
-    setIsWorking(true)
+    setIsWorking(true);
     try {
-      await saveTemplate(editing?.id, payload)
-      setIsFormOpen(false)
-      setEditing(null)
+      await saveTemplate(editing?.id, payload);
+      setIsFormOpen(false);
+      setEditing(null);
     } finally {
-      setIsWorking(false)
+      setIsWorking(false);
     }
-  }
+  };
 
   const confirmDeactivate = async () => {
-    if (!deactivating) return
-    setIsWorking(true)
+    if (!deactivating) return;
+    setIsWorking(true);
     try {
-      await deactivateTemplate(deactivating.id)
-      setDeactivating(null)
+      await deactivateTemplate(deactivating.id);
+      setDeactivating(null);
     } finally {
-      setIsWorking(false)
+      setIsWorking(false);
     }
-  }
+  };
 
-  if (isLoading) return <LoadingState title="Loading templates" />
-  if (error) return <ErrorState title="Could not load templates" />
+  if (isLoading) return <LoadingState title="Loading templates" />;
+  if (error) return <ErrorState title="Could not load templates" />;
 
   return (
     <Stack gap="l">
@@ -132,7 +132,11 @@ export const TemplatesPage = ({
             Create, preview, activate, and retire reusable page templates.
           </Text>
         </div>
-        <Button icon={<IconPlus />} onClick={openCreate} isDisabled={!categories.length}>
+        <Button
+          icon={<IconPlus />}
+          onClick={openCreate}
+          isDisabled={!categories.length}
+        >
           New template
         </Button>
       </div>
@@ -157,7 +161,7 @@ export const TemplatesPage = ({
       {filteredTemplates.length ? (
         <div className="admin-template-grid">
           {filteredTemplates.map((template) => {
-            const category = categoryById.get(template.categoryId)
+            const category = categoryById.get(template.categoryId);
             return (
               <article className="admin-template-item" key={template.id}>
                 <TemplatePreviewCard
@@ -188,7 +192,7 @@ export const TemplatesPage = ({
                   }
                 />
               </article>
-            )
+            );
           })}
         </div>
       ) : (
@@ -196,15 +200,15 @@ export const TemplatesPage = ({
           title="No templates found"
           body={
             categories.length
-              ? 'Adjust the filters or create a new template.'
-              : 'Create a category first, then add templates.'
+              ? "Adjust the filters or create a new template."
+              : "Create a category first, then add templates."
           }
         />
       )}
 
       {isFormOpen ? (
         <TemplateForm
-          key={editing?.id ?? 'new-template'}
+          key={editing?.id ?? "new-template"}
           template={editing}
           categories={categories}
           isOpen
@@ -219,7 +223,7 @@ export const TemplatesPage = ({
         body={
           deactivating
             ? `Deactivate “${deactivating.name}”? It will stop appearing in user-facing template browse flows.`
-            : ''
+            : ""
         }
         confirmLabel="Deactivate"
         isWorking={isWorking}
@@ -227,5 +231,5 @@ export const TemplatesPage = ({
         onConfirm={confirmDeactivate}
       />
     </Stack>
-  )
-}
+  );
+};

@@ -1,24 +1,24 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 
-import { ToastContext, type Toast } from './toastContext'
+import { ToastContext, type Toast } from "./toastContext";
 
 export const ToastProvider = ({ children }: { children: ReactNode }) => {
-  const [toasts, setToasts] = useState<Toast[]>([])
+  const [toasts, setToasts] = useState<Toast[]>([]);
 
   const dismiss = useCallback((id: string) => {
-    setToasts((items) => items.filter((item) => item.id !== id))
-  }, [])
+    setToasts((items) => items.filter((item) => item.id !== id));
+  }, []);
 
   const notify = useCallback(
-    (message: string, tone: Toast['tone'] = 'neutral') => {
-      const id = crypto.randomUUID()
-      setToasts((items) => [...items, { id, message, tone }])
-      window.setTimeout(() => dismiss(id), 5000)
+    (message: string, tone: Toast["tone"] = "neutral") => {
+      const id = crypto.randomUUID();
+      setToasts((items) => [...items, { id, message, tone }]);
+      window.setTimeout(() => dismiss(id), 5000);
     },
     [dismiss],
-  )
+  );
 
-  const value = useMemo(() => ({ notify, dismiss }), [dismiss, notify])
+  const value = useMemo(() => ({ notify, dismiss }), [dismiss, notify]);
 
   return (
     <ToastContext.Provider value={value}>
@@ -29,7 +29,7 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
             key={toast.id}
             type="button"
             className={
-              'fd-toast' + (toast.tone === 'error' ? ' fd-toast--error' : '')
+              "fd-toast" + (toast.tone === "error" ? " fd-toast--error" : "")
             }
             onClick={() => dismiss(toast.id)}
           >
@@ -38,5 +38,5 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
         ))}
       </div>
     </ToastContext.Provider>
-  )
-}
+  );
+};

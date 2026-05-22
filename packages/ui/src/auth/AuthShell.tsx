@@ -1,14 +1,14 @@
-import type { ReactNode } from 'react'
+import type { ReactNode } from "react";
 
-import { FlodeskLogo } from './FlodeskLogo'
+import { FlodeskLogo } from "./FlodeskLogo";
 
 interface AuthShellProps {
-  title: string
-  subtitle?: string
-  children: ReactNode
-  footer?: ReactNode
-  brandCopy?: string
-  logoTo?: string
+  title: string;
+  subtitle?: string;
+  children: ReactNode;
+  footer?: ReactNode;
+  brandCopy?: string;
+  logoTo?: string;
 }
 
 export const AuthShell = ({
@@ -16,8 +16,8 @@ export const AuthShell = ({
   subtitle,
   children,
   footer,
-  brandCopy = 'Design emails and pages people love to get.',
-  logoTo = '/',
+  brandCopy = "Design emails and pages people love to get.",
+  logoTo = "/",
 }: AuthShellProps) => (
   <main className="fd-auth">
     <aside className="fd-auth__brand" aria-label="Flodesk">
@@ -37,20 +37,20 @@ export const AuthShell = ({
       </div>
     </section>
   </main>
-)
+);
 
 interface AuthNoticeProps {
-  children: ReactNode
-  tone?: 'neutral' | 'error'
+  children: ReactNode;
+  tone?: "neutral" | "error";
 }
 
-export const AuthNotice = ({ children, tone = 'neutral' }: AuthNoticeProps) => (
+export const AuthNotice = ({ children, tone = "neutral" }: AuthNoticeProps) => (
   <div
     className={
-      'fd-auth__notice' + (tone === 'error' ? ' fd-auth__notice--error' : '')
+      "fd-auth__notice" + (tone === "error" ? " fd-auth__notice--error" : "")
     }
-    role={tone === 'error' ? 'alert' : 'status'}
+    role={tone === "error" ? "alert" : "status"}
   >
     {children}
   </div>
-)
+);

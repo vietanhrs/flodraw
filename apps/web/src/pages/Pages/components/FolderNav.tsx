@@ -1,12 +1,12 @@
-import { Button, IconPlus, Text } from '@flodesk/grain'
-import { NavLink } from 'react-router-dom'
+import { Button, IconPlus, Text } from "@flodesk/grain";
+import { NavLink } from "react-router-dom";
 
-import type { Folder } from '@src/types/api'
+import type { Folder } from "@src/types/api";
 
 interface FolderNavProps {
-  folders: Folder[]
-  activeFolderId?: string | null
-  onCreateFolder: () => void
+  folders: Folder[];
+  activeFolderId?: string | null;
+  onCreateFolder: () => void;
 }
 
 export const FolderNav = ({
@@ -32,7 +32,7 @@ export const FolderNav = ({
       <NavLink
         to="/pages"
         end
-        className={!activeFolderId ? 'active' : undefined}
+        className={!activeFolderId ? "active" : undefined}
       >
         All pages
       </NavLink>
@@ -41,11 +41,11 @@ export const FolderNav = ({
         <NavLink
           key={folder.id}
           to={`/pages?folder=${folder.id}`}
-          className={activeFolderId === folder.id ? 'active' : undefined}
+          className={activeFolderId === folder.id ? "active" : undefined}
         >
           {folder.name}
         </NavLink>
       ))}
     </nav>
   </aside>
-)
+);

@@ -1,8 +1,8 @@
-import { AppProviders, ErrorBoundary } from '@flodraw/ui'
-import { RouterProvider } from 'react-router-dom'
+import { AppProviders, ErrorBoundary } from "@flodraw/ui";
+import { RouterProvider } from "react-router-dom";
 
-import { router } from './routes'
-import './styles/app.css'
+import { router } from "./routes";
+import "./styles/app.css";
 
 function App() {
   return (
@@ -11,7 +11,7 @@ function App() {
         <RouterProvider router={router} />
       </AppProviders>
     </ErrorBoundary>
-  )
+  );
 }
 
-export default App
+export default App;
