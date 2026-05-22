@@ -164,6 +164,7 @@ export const errorMessageForCode = (code: string): string => {
   const messages: Record<string, string> = {
     unauthorized: 'Please sign in again.',
     forbidden: 'You do not have permission to perform this action.',
+    invalid_input: 'Check your details and try again.',
     invalid_credentials: 'Email or password is incorrect.',
     email_in_use: 'An account with this email already exists.',
     email_not_verified: 'Verify your email before continuing.',
