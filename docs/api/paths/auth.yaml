@@ -1,0 +1,175 @@
+/v1/auth/csrf:
+  get:
+    tags: [Auth]
+    operationId: getCsrfToken
+    security:
+      - sessionCookie: []
+    summary: Issue a CSRF token for cookie-auth mutations
+    responses:
+      '200':
+        description: CSRF token
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/CsrfResponse'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/auth/signup:
+  post:
+    tags: [Auth]
+    operationId: signup
+    security: []
+    summary: Sign up with email and password
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/SignupRequest'
+    responses:
+      '201':
+        description: Created session
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/AuthResponse'
+      '400':
+        description: "Invalid invite claim. Stable error codes: invite_email_mismatch, invite_token_expired, invite_not_pending."
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Error'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/auth/login:
+  post:
+    tags: [Auth]
+    operationId: login
+    security: []
+    summary: Log in with email and password
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/LoginRequest'
+    responses:
+      '200':
+        description: Created session
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/AuthResponse'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/auth/google/start:
+  get:
+    tags: [Auth]
+    operationId: startGoogleOAuth
+    security: []
+    summary: Start Google OAuth
+    parameters:
+      - name: returnTo
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uri
+        description: Absolute web or admin URL to return to after login. The origin must be allowlisted by backend config.
+      - name: inviteToken
+        in: query
+        required: false
+        schema:
+          type: string
+        description: Optional invite token carried through OAuth state and accepted after Google verifies the email.
+    responses:
+      '302':
+        description: Redirect to Google OAuth. OAuth state is an opaque server-side reference containing CSRF state and optional inviteToken.
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/auth/google/callback:
+  get:
+    tags: [Auth]
+    operationId: handleGoogleOAuthCallback
+    security: []
+    summary: Google OAuth callback
+    responses:
+      '302':
+        description: Redirect back to the public app origin's signup/login route with session cookie set, or with ?error=invite_token_expired|invite_not_pending|invite_email_mismatch when OAuth invite acceptance fails.
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/auth/logout:
+  post:
+    tags: [Auth]
+    operationId: logout
+    summary: Revoke current session
+    responses:
+      '204':
+        description: Logged out
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/auth/email/verification:
+  post:
+    tags: [Auth]
+    operationId: sendEmailVerification
+    description: Sends a fresh verification email to the authenticated user's email address.
+    summary: Send or resend email verification
+    responses:
+      '202':
+        description: Verification email queued
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/auth/email/verification/confirm:
+  post:
+    tags: [Auth]
+    operationId: confirmEmailVerification
+    security: []
+    description: The request body token authorizes the operation. Expired or consumed tokens return stable error codes for generated clients.
+    summary: Confirm email verification token
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [token]
+            properties:
+              token:
+                type: string
+    responses:
+      '204':
+        description: Email verified
+      '410':
+        description: "Verification token expired or already consumed. Stable error codes: verification_token_expired, verification_token_consumed."
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Error'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/me:
+  get:
+    tags: [Auth]
+    operationId: getCurrentUser
+    security:
+      - sessionCookie: []
+    summary: Get current user and teams
+    responses:
+      '200':
+        description: Current user
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/MeResponse'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'

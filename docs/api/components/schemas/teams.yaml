@@ -1,0 +1,89 @@
+Team:
+  type: object
+  required: [id, name, ownerUserId]
+  properties:
+    id:
+      type: string
+      format: uuid
+    name:
+      type: string
+    ownerUserId:
+      type: string
+      format: uuid
+    ownerDisplayName:
+      type: string
+UserTeam:
+  allOf:
+    - $ref: '../../openapi.yaml#/components/schemas/Team'
+    - type: object
+      required: [role]
+      properties:
+        role:
+          type: string
+          enum: [owner, editor, viewer]
+TeamMember:
+  type: object
+  required: [user, role, createdAt, updatedAt]
+  properties:
+    user:
+      $ref: '../../openapi.yaml#/components/schemas/User'
+    role:
+      type: string
+      enum: [owner, editor, viewer]
+    createdAt:
+      type: string
+      format: date-time
+    updatedAt:
+      type: string
+      format: date-time
+TeamInvite:
+  type: object
+  required: [id, teamId, email, role, status, expiresAt, lastSentAt, createdAt, updatedAt]
+  properties:
+    id:
+      type: string
+      format: uuid
+    teamId:
+      type: string
+      format: uuid
+    email:
+      type: string
+      format: email
+    role:
+      type: string
+      enum: [editor, viewer]
+    status:
+      type: string
+      enum: [pending, accepted, declined, cancelled]
+    expiresAt:
+      type: string
+      format: date-time
+    acceptedAt:
+      type: string
+      format: date-time
+      nullable: true
+    declinedAt:
+      type: string
+      format: date-time
+      nullable: true
+    cancelledAt:
+      type: string
+      format: date-time
+      nullable: true
+    lastSentAt:
+      type: string
+      format: date-time
+    createdAt:
+      type: string
+      format: date-time
+    updatedAt:
+      type: string
+      format: date-time
+IncomingTeamInvite:
+  type: object
+  required: [invite, team]
+  properties:
+    invite:
+      $ref: '../../openapi.yaml#/components/schemas/TeamInvite'
+    team:
+      $ref: '../../openapi.yaml#/components/schemas/UserTeam'

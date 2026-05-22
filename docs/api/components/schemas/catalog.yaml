@@ -1,0 +1,49 @@
+Category:
+  type: object
+  required: [id, slug, name, sortOrder, isActive]
+  properties:
+    id:
+      type: string
+      format: uuid
+    slug:
+      type: string
+    name:
+      type: string
+    sortOrder:
+      type: integer
+    isActive:
+      type: boolean
+TemplateSummary:
+  type: object
+  required: [id, categoryId, slug, name, sortOrder]
+  properties:
+    id:
+      type: string
+      format: uuid
+    categoryId:
+      type: string
+      format: uuid
+    slug:
+      type: string
+    name:
+      type: string
+    description:
+      type: string
+      nullable: true
+    previewHtml:
+      type: string
+      nullable: true
+    sortOrder:
+      type: integer
+Template:
+  allOf:
+    - $ref: '../../openapi.yaml#/components/schemas/TemplateSummary'
+    - type: object
+      required: [initialPageData, initialPageDataVersion, isActive]
+      properties:
+        initialPageData:
+          $ref: '../../openapi.yaml#/components/schemas/PageData'
+        initialPageDataVersion:
+          type: integer
+        isActive:
+          type: boolean

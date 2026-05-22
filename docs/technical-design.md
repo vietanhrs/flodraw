@@ -108,7 +108,7 @@ High-level flow:
 
 ## Realtime Collaboration Design
 
-Recommendation: use a CRDT-based document model, preferably Yjs on the web client, with the Go backend acting as an authenticated relay and persistence service.
+Use a CRDT-based document model, preferably Yjs on the web client, with the Go backend acting as an authenticated relay and persistence service.
 
 Rationale:
 
@@ -236,7 +236,7 @@ Publishing:
 
 ## Backend Service Shape
 
-Suggested Go service layout:
+Go service layout:
 
 - `cmd/main.go` initializes config, logger, tracer, and server.
 - `config` owns environment parsing.
@@ -247,18 +247,7 @@ Suggested Go service layout:
 - `internal/auth` should be added for OAuth, password hashing, sessions, and middleware.
 - `internal/realtime` should be added for collaboration rooms and presence.
 
-Recommended libraries can be chosen during implementation, but keep the public contract stable through OpenAPI and a small WebSocket protocol document.
-
-## Non-Goals For The First Documentation Phase
-
-- Migrating `flodesk-draw` source into `apps/web`.
-- Implementing backend code.
-- Adding media upload/asset management.
-- Billing or subscription.
-- Fine-grained page-level ACLs beyond team role and public publish status.
-- Self-service leave-team flow. MVP supports owner/member management through team member removal only.
-- Self-service owner transfer. The schema supports a transactional transfer for a later admin/internal operation, but there is no MVP API endpoint for users to transfer ownership.
-- Changing an account email. The verification token schema is ready for a future email-change flow, but MVP only verifies the signup email.
+Keep the public contract stable through OpenAPI and a small WebSocket protocol document.
 
 ## Action Plan
 

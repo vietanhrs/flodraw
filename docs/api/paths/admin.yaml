@@ -1,0 +1,184 @@
+/v1/admin/categories:
+  get:
+    tags: [Admin]
+    operationId: adminListCategories
+    security:
+      - sessionCookie: []
+    summary: Admin list all categories
+    responses:
+      '200':
+        description: Categories
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [categories]
+              properties:
+                categories:
+                  type: array
+                  items:
+                    $ref: '../openapi.yaml#/components/schemas/Category'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+  post:
+    tags: [Admin]
+    operationId: adminCreateCategory
+    summary: Admin create category
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/UpsertCategoryRequest'
+    responses:
+      '201':
+        description: Created category
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Category'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/admin/categories/{categoryId}:
+  patch:
+    tags: [Admin]
+    operationId: adminUpdateCategory
+    summary: Admin update category
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/CategoryId'
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/UpsertCategoryRequest'
+    responses:
+      '200':
+        description: Updated category
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Category'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+  delete:
+    tags: [Admin]
+    operationId: adminDeactivateCategory
+    summary: Admin deactivate category
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/CategoryId'
+    responses:
+      '204':
+        description: Deactivated
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/admin/templates:
+  get:
+    tags: [Admin]
+    operationId: adminListTemplates
+    security:
+      - sessionCookie: []
+    summary: Admin list all templates
+    responses:
+      '200':
+        description: Templates
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [templates]
+              properties:
+                templates:
+                  type: array
+                  items:
+                    $ref: '../openapi.yaml#/components/schemas/Template'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+  post:
+    tags: [Admin]
+    operationId: adminCreateTemplate
+    summary: Admin create template
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/UpsertTemplateRequest'
+    responses:
+      '201':
+        description: Created template
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Template'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/admin/templates/{templateId}:
+  get:
+    tags: [Admin]
+    operationId: adminGetTemplate
+    security:
+      - sessionCookie: []
+    summary: Admin get template (returns deactivated rows)
+    description: Admin counterpart to GET /v1/templates/{templateId}. The user-facing endpoint returns 404 for deactivated templates; this endpoint returns them so admins can inspect and reactivate.
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/TemplateId'
+    responses:
+      '200':
+        description: Template
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Template'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+  patch:
+    tags: [Admin]
+    operationId: adminUpdateTemplate
+    summary: Admin update template
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/TemplateId'
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/UpsertTemplateRequest'
+    responses:
+      '200':
+        description: Updated template
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Template'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+  delete:
+    tags: [Admin]
+    operationId: adminDeactivateTemplate
+    summary: Admin deactivate template
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/TemplateId'
+    responses:
+      '204':
+        description: Deactivated
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'

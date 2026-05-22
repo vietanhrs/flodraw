@@ -1,0 +1,71 @@
+CsrfResponse:
+  type: object
+  required: [token]
+  properties:
+    token:
+      type: string
+SignupRequest:
+  type: object
+  required: [email, password, displayName]
+  description: inviteToken is optional. For email/password signup, the server stores the invite claim on the verification token and attempts acceptance after email verification succeeds. If the invite email does not match the signup email, signup fails with invite_email_mismatch.
+  properties:
+    email:
+      type: string
+      format: email
+    password:
+      type: string
+      minLength: 8
+    displayName:
+      type: string
+    inviteToken:
+      type: string
+      nullable: true
+LoginRequest:
+  type: object
+  required: [email, password]
+  properties:
+    email:
+      type: string
+      format: email
+    password:
+      type: string
+AuthResponse:
+  type: object
+  required: [user, teams]
+  properties:
+    user:
+      $ref: '../../openapi.yaml#/components/schemas/User'
+    teams:
+      type: array
+      items:
+        $ref: '../../openapi.yaml#/components/schemas/UserTeam'
+MeResponse:
+  allOf:
+    - $ref: '../../openapi.yaml#/components/schemas/AuthResponse'
+    - type: object
+      required: [isAdmin]
+      properties:
+        isAdmin:
+          type: boolean
+User:
+  type: object
+  required: [id, email, displayName, isEmailVerified]
+  description: isEmailVerified is derived from emailVerifiedAt being non-null.
+  properties:
+    id:
+      type: string
+      format: uuid
+    email:
+      type: string
+      format: email
+    displayName:
+      type: string
+    avatarUrl:
+      type: string
+      nullable: true
+    isEmailVerified:
+      type: boolean
+    emailVerifiedAt:
+      type: string
+      format: date-time
+      nullable: true
