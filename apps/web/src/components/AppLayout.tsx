@@ -1,3 +1,4 @@
+import { Select } from "@flodesk/grain";
 import { FlodeskLogo, UserMenu } from "@flodraw/ui";
 import { useLogout, useSession } from "@flodraw/contracts";
 import type { ReactNode } from "react";
@@ -17,6 +18,10 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
   const { activeTeam, activeTeamId, setActiveTeamId } = useActiveTeam(teams);
   const canEdit = activeTeam ? activeTeam.role !== "viewer" : false;
   const isEditorRoute = Boolean(useMatch("/pages/:pageId/editor"));
+  const teamOptions = teams.map((team) => ({
+    value: team.id,
+    content: teamSelectLabel(team),
+  }));
 
   if (!user) return null;
 
@@ -33,18 +38,15 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
           </div>
           <div className="app-header__right">
             {teams.length > 1 ? (
-              <select
-                className="app-team-select"
-                aria-label="Select team"
-                value={activeTeamId ?? ""}
-                onChange={(event) => setActiveTeamId(event.currentTarget.value)}
-              >
-                {teams.map((team) => (
-                  <option key={team.id} value={team.id}>
-                    {teamSelectLabel(team)}
-                  </option>
-                ))}
-              </select>
+              <div className="app-team-select">
+                <Select
+                  aria-label="Select team"
+                  options={teamOptions}
+                  value={activeTeamId ?? ""}
+                  onChange={(option) => setActiveTeamId(String(option.value))}
+                  menuWidth="240px"
+                />
+              </div>
             ) : null}
             <UserMenu
               user={user}
