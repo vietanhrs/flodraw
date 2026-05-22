@@ -49,6 +49,11 @@ type teamInviteBody struct {
 	UpdatedAt   time.Time  `json:"updatedAt"`
 }
 
+type incomingTeamInviteBody struct {
+	Invite teamInviteBody `json:"invite"`
+	Team   teamBody       `json:"team"`
+}
+
 func toTeamMember(m repository.TeamMember) teamMemberBody {
 	return teamMemberBody{
 		User:      toUserBody(m.User),
@@ -87,6 +92,26 @@ func toTeamInvites(is []repository.TeamInvite) []teamInviteBody {
 	out := make([]teamInviteBody, 0, len(is))
 	for _, i := range is {
 		out = append(out, toTeamInvite(i))
+	}
+	return out
+}
+
+func toIncomingTeamInvite(i repository.IncomingTeamInvite) incomingTeamInviteBody {
+	return incomingTeamInviteBody{
+		Invite: toTeamInvite(i.Invite),
+		Team: teamBody{
+			ID:          i.Team.ID,
+			Name:        i.Team.Name,
+			OwnerUserID: i.Team.OwnerUserID,
+			Role:        i.Invite.Role,
+		},
+	}
+}
+
+func toIncomingTeamInvites(is []repository.IncomingTeamInvite) []incomingTeamInviteBody {
+	out := make([]incomingTeamInviteBody, 0, len(is))
+	for _, i := range is {
+		out = append(out, toIncomingTeamInvite(i))
 	}
 	return out
 }
@@ -153,6 +178,16 @@ func (s *Server) handleListTeamInvites(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"invites": toTeamInvites(invites)})
+}
+
+func (s *Server) handleListIncomingInvites(w http.ResponseWriter, r *http.Request) {
+	actor, _ := userFromContext(r.Context())
+	invites, err := s.teamService.ListIncomingInvites(r.Context(), actor.ID)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"invites": toIncomingTeamInvites(invites)})
 }
 
 func (s *Server) handleCancelTeamInvite(w http.ResponseWriter, r *http.Request) {
@@ -242,6 +277,20 @@ func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	actor, _ := userFromContext(r.Context())
 	team, err := s.teamService.AcceptInvite(r.Context(), req.Token, actor.ID)
+	if err != nil {
+		writeServiceError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toTeamBody(*team))
+}
+
+func (s *Server) handleAcceptIncomingInvite(w http.ResponseWriter, r *http.Request) {
+	inviteID, ok := parseUUIDParam(w, r, "inviteID")
+	if !ok {
+		return
+	}
+	actor, _ := userFromContext(r.Context())
+	team, err := s.teamService.AcceptIncomingInvite(r.Context(), inviteID, actor.ID)
 	if err != nil {
 		writeServiceError(w, r, err)
 		return

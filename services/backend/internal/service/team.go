@@ -247,6 +247,19 @@ func (s *TeamService) ListInvites(ctx context.Context, teamID, actorID uuid.UUID
 	return s.teams.ListPendingInvitesByTeam(ctx, s.pool, teamID)
 }
 
+// ListIncomingInvites returns non-expired pending invites addressed to the
+// authenticated user's verified email.
+func (s *TeamService) ListIncomingInvites(ctx context.Context, actorID uuid.UUID) ([]repository.IncomingTeamInvite, error) {
+	user, err := s.users.GetUserByID(ctx, s.pool, actorID)
+	if err != nil {
+		return nil, fmt.Errorf("load actor: %w", err)
+	}
+	if user.EmailVerifiedAt == nil {
+		return nil, ErrEmailNotVerified
+	}
+	return s.teams.ListPendingIncomingInvites(ctx, s.pool, user.Email)
+}
+
 // CancelInvite cancels a pending invite. Owner only. Cancelling a
 // non-pending invite returns ErrInviteNotPending (the invite is final).
 func (s *TeamService) CancelInvite(ctx context.Context, teamID, inviteID, actorID uuid.UUID) error {
@@ -362,6 +375,52 @@ func (s *TeamService) AcceptInvite(ctx context.Context, rawToken string, actorID
 				return nil
 			}
 			return err
+		}
+		t, err := s.teams.GetTeamByID(ctx, tx, inv.TeamID)
+		if err != nil {
+			return err
+		}
+		team = t
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &team, nil
+}
+
+// AcceptIncomingInvite accepts a listed incoming invite by id. The invite id
+// alone is not enough to join a team: this still validates the session user's
+// verified email against the invite email before adding the member.
+func (s *TeamService) AcceptIncomingInvite(ctx context.Context, inviteID, actorID uuid.UUID) (*repository.Team, error) {
+	user, err := s.users.GetUserByID(ctx, s.pool, actorID)
+	if err != nil {
+		return nil, fmt.Errorf("load actor: %w", err)
+	}
+	inv, err := s.teams.GetInviteByID(ctx, s.pool, inviteID)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return nil, ErrInviteNotFound
+		}
+		return nil, err
+	}
+	now := time.Now().UTC()
+	if err := s.validateAcceptable(inv, user, now); err != nil {
+		return nil, err
+	}
+
+	var team repository.Team
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := s.teams.MarkInviteAccepted(ctx, tx, inv.ID, user.ID, now); err != nil {
+			if errors.Is(err, repository.ErrNotFound) {
+				return ErrInviteNotPending
+			}
+			return err
+		}
+		if err := s.teams.AddMember(ctx, tx, inv.TeamID, user.ID, inv.Role); err != nil {
+			if !errors.Is(err, repository.ErrUniqueViolation) {
+				return err
+			}
 		}
 		t, err := s.teams.GetTeamByID(ctx, tx, inv.TeamID)
 		if err != nil {

@@ -8,17 +8,28 @@ export const teamKeys = {
     teamId ? ["web.team.members", teamId] : null,
   invites: (teamId?: string | null) =>
     teamId ? ["web.team.invites", teamId] : null,
+  incomingInvites: (enabled = true) =>
+    enabled ? ["web.team.incomingInvites"] : null,
 };
 
 const isTeamKey = (key: unknown) =>
   Array.isArray(key) &&
-  (key[0] === "web.team.members" || key[0] === "web.team.invites");
+  (key[0] === "web.team.members" ||
+    key[0] === "web.team.invites" ||
+    key[0] === "web.team.incomingInvites");
+
+const sessionKey = "session.me";
 
 export const useTeamMembers = (teamId?: string | null) =>
   useSWR(teamKeys.members(teamId), () => teamService.listMembers(teamId!));
 
 export const useTeamInvites = (teamId?: string | null) =>
   useSWR(teamKeys.invites(teamId), () => teamService.listInvites(teamId!));
+
+export const useIncomingTeamInvites = (enabled = true) =>
+  useSWR(teamKeys.incomingInvites(enabled), () =>
+    teamService.listIncomingInvites()
+  );
 
 export const useTeamMutations = () => {
   const { mutate } = useSWRConfig();
@@ -60,6 +71,20 @@ export const useTeamMutations = () => {
       const invite = await teamService.resendInvite(teamId, inviteId);
       await invalidate();
       return invite;
+    },
+
+    async acceptInvite(token: string) {
+      const team = await teamService.acceptInvite(token);
+      await invalidate();
+      await mutate(sessionKey, undefined, { revalidate: true });
+      return team;
+    },
+
+    async acceptIncomingInvite(inviteId: string) {
+      const team = await teamService.acceptIncomingInvite(inviteId);
+      await invalidate();
+      await mutate(sessionKey, undefined, { revalidate: true });
+      return team;
     },
   };
 };

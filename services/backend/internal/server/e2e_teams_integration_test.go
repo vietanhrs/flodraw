@@ -142,6 +142,64 @@ func TestE2E_ListInvitesIsOwnerOnly(t *testing.T) {
 	is.Equal(http.StatusForbidden, resp.StatusCode)
 }
 
+func TestE2E_ListIncomingInvitesAndAcceptByID(t *testing.T) {
+	h := newHarness(t)
+	is := assert.New(t)
+	must := require.New(t)
+
+	owner := signupSession(t, h, "owner-incoming@example.com")
+	verifyEmail(t, h, "owner-incoming@example.com")
+	invitee := signupSession(t, h, "invitee-incoming@example.com")
+	verifyEmail(t, h, "invitee-incoming@example.com")
+
+	resp, body := h.do(t, owner.client, http.MethodPost,
+		"/v1/teams/"+owner.teamID+"/members",
+		map[string]any{"email": "invitee-incoming@example.com", "role": "editor"}, owner.withCSRF())
+	must.Equal(http.StatusAccepted, resp.StatusCode, "body: %s", body)
+
+	resp, body = h.do(t, invitee.client, http.MethodGet, "/v1/invites/incoming", nil, nil)
+	must.Equal(http.StatusOK, resp.StatusCode, "body: %s", body)
+	var list struct {
+		Invites []struct {
+			Invite struct {
+				ID     string `json:"id"`
+				TeamID string `json:"teamId"`
+				Role   string `json:"role"`
+			} `json:"invite"`
+			Team struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+				Role string `json:"role"`
+			} `json:"team"`
+		} `json:"invites"`
+	}
+	must.NoError(json.Unmarshal(body, &list))
+	must.Len(list.Invites, 1)
+	is.Equal(owner.teamID, list.Invites[0].Invite.TeamID)
+	is.Equal(owner.teamID, list.Invites[0].Team.ID)
+	is.Equal("editor", list.Invites[0].Team.Role)
+
+	resp, body = h.do(t, invitee.client, http.MethodPost,
+		"/v1/invites/"+list.Invites[0].Invite.ID+"/accept", nil, invitee.withCSRF())
+	is.Equal(http.StatusOK, resp.StatusCode, "body: %s", body)
+
+	resp, body = h.do(t, invitee.client, http.MethodGet, "/v1/invites/incoming", nil, nil)
+	must.Equal(http.StatusOK, resp.StatusCode, "body: %s", body)
+	must.NoError(json.Unmarshal(body, &list))
+	is.Empty(list.Invites)
+
+	resp, body = h.do(t, invitee.client, http.MethodGet, "/v1/me", nil, nil)
+	must.Equal(http.StatusOK, resp.StatusCode, "body: %s", body)
+	var me struct {
+		Teams []struct {
+			ID   string `json:"id"`
+			Role string `json:"role"`
+		} `json:"teams"`
+	}
+	must.NoError(json.Unmarshal(body, &me))
+	is.Len(me.Teams, 2)
+}
+
 func TestE2E_CancelInvite(t *testing.T) {
 	h := newHarness(t)
 	is := assert.New(t)

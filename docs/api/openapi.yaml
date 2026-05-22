@@ -809,6 +809,63 @@ paths:
                 $ref: '#/components/schemas/Error'
         default:
           $ref: '#/components/responses/ErrorResponse'
+  /v1/invites/incoming:
+    get:
+      tags: [Teams]
+      operationId: listIncomingTeamInvites
+      security:
+        - sessionCookie: []
+      summary: List pending team invites addressed to the current user
+      responses:
+        '200':
+          description: Incoming invites
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [invites]
+                properties:
+                  invites:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/IncomingTeamInvite'
+        '403':
+          description: "Current user's email is not verified. Stable error code: email_not_verified."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
+  /v1/invites/{inviteId}/accept:
+    post:
+      tags: [Teams]
+      operationId: acceptIncomingTeamInvite
+      description: Accepts a pending invite by id for the authenticated user. The server still verifies the current user's email and requires it to match the invite email.
+      summary: Accept an incoming team invite
+      parameters:
+        - $ref: '#/components/parameters/InviteId'
+      responses:
+        '200':
+          description: Joined team
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Team'
+        '410':
+          description: "Invite token expired. Stable error code: invite_token_expired."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: "Invite is not pending because it was already accepted, declined, or cancelled. Stable error code: invite_not_pending."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
   /v1/invites/decline:
     post:
       tags: [Teams]
@@ -1297,6 +1354,14 @@ components:
         updatedAt:
           type: string
           format: date-time
+    IncomingTeamInvite:
+      type: object
+      required: [invite, team]
+      properties:
+        invite:
+          $ref: '#/components/schemas/TeamInvite'
+        team:
+          $ref: '#/components/schemas/UserTeam'
     Category:
       type: object
       required: [id, slug, name, sortOrder, isActive]

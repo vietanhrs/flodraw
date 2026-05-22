@@ -1,4 +1,10 @@
-import type { TeamInvite, TeamMember, TeamRole } from "@src/types/api";
+import type {
+  IncomingTeamInvite,
+  Team,
+  TeamInvite,
+  TeamMember,
+  TeamRole,
+} from "@src/types/api";
 
 import { apiClient, runMutation } from "./api";
 
@@ -13,6 +19,13 @@ export const teamService = {
   async listInvites(teamId: string) {
     const { data } = await apiClient.get<{ invites: TeamInvite[] }>(
       `/teams/${teamId}/invites`
+    );
+    return data.invites;
+  },
+
+  async listIncomingInvites() {
+    const { data } = await apiClient.get<{ invites: IncomingTeamInvite[] }>(
+      "/invites/incoming"
     );
     return data.invites;
   },
@@ -60,6 +73,24 @@ export const teamService = {
     return runMutation(async () => {
       const { data } = await apiClient.post<TeamInvite>(
         `/teams/${teamId}/invites/${inviteId}/resend`
+      );
+      return data;
+    });
+  },
+
+  async acceptInvite(token: string) {
+    return runMutation(async () => {
+      const { data } = await apiClient.post<Team>("/invites/accept", {
+        token,
+      });
+      return data;
+    });
+  },
+
+  async acceptIncomingInvite(inviteId: string) {
+    return runMutation(async () => {
+      const { data } = await apiClient.post<Team>(
+        `/invites/${inviteId}/accept`
       );
       return data;
     });
