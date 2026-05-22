@@ -1,0 +1,221 @@
+Folder:
+  type: object
+  required: [id, teamId, name, createdAt, updatedAt]
+  properties:
+    id:
+      type: string
+      format: uuid
+    teamId:
+      type: string
+      format: uuid
+    name:
+      type: string
+    createdAt:
+      type: string
+      format: date-time
+    updatedAt:
+      type: string
+      format: date-time
+FolderDetail:
+  allOf:
+    - $ref: '../../openapi.yaml#/components/schemas/Folder'
+    - type: object
+      required: [pages]
+      properties:
+        pages:
+          type: array
+          items:
+            $ref: '../../openapi.yaml#/components/schemas/PageSummary'
+PageSummary:
+  type: object
+  required: [id, teamId, title, updatedAt, updatedBy]
+  properties:
+    id:
+      type: string
+      format: uuid
+    teamId:
+      type: string
+      format: uuid
+    folderIds:
+      type: array
+      items:
+        type: string
+        format: uuid
+    title:
+      type: string
+    publishedSlug:
+      type: string
+      nullable: true
+    publishedUrl:
+      type: string
+      nullable: true
+    previewHtml:
+      type: string
+      nullable: true
+    updatedAt:
+      type: string
+      format: date-time
+    updatedBy:
+      $ref: '../../openapi.yaml#/components/schemas/User'
+Page:
+  allOf:
+    - $ref: '../../openapi.yaml#/components/schemas/PageSummary'
+    - type: object
+      required: [pageData, pageDataVersion, createdAt, createdBy]
+      properties:
+        pageData:
+          $ref: '../../openapi.yaml#/components/schemas/PageData'
+        pageDataVersion:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          $ref: '../../openapi.yaml#/components/schemas/User'
+PublicPage:
+  type: object
+  required: [slug, title, pageData, pageDataVersion, previewHtml]
+  properties:
+    slug:
+      type: string
+    title:
+      type: string
+    pageData:
+      $ref: '../../openapi.yaml#/components/schemas/PageData'
+    pageDataVersion:
+      type: integer
+    previewHtml:
+      type: string
+      nullable: true
+CreatePageRequest:
+  description: If title is omitted, the server uses "Untitled page". templateId and pageData are mutually exclusive. If pageData is provided, pageDataVersion is required. If both templateId and pageData are omitted, the server creates a default empty PageData skeleton for a blank page.
+  oneOf:
+    - $ref: '../../openapi.yaml#/components/schemas/CreateBlankPageRequest'
+    - $ref: '../../openapi.yaml#/components/schemas/CreatePageFromTemplateRequest'
+    - $ref: '../../openapi.yaml#/components/schemas/CreatePageFromDataRequest'
+CreateBlankPageRequest:
+  type: object
+  additionalProperties: false
+  required: [teamId]
+  properties:
+    teamId:
+      type: string
+      format: uuid
+    folderIds:
+      type: array
+      items:
+        type: string
+        format: uuid
+    title:
+      type: string
+CreatePageFromTemplateRequest:
+  type: object
+  additionalProperties: false
+  required: [teamId, templateId]
+  properties:
+    teamId:
+      type: string
+      format: uuid
+    folderIds:
+      type: array
+      items:
+        type: string
+        format: uuid
+    templateId:
+      type: string
+      format: uuid
+    title:
+      type: string
+CreatePageFromDataRequest:
+  type: object
+  additionalProperties: false
+  required: [teamId, pageData, pageDataVersion]
+  properties:
+    teamId:
+      type: string
+      format: uuid
+    folderIds:
+      type: array
+      items:
+        type: string
+        format: uuid
+    title:
+      type: string
+    pageData:
+      $ref: '../../openapi.yaml#/components/schemas/PageData'
+    pageDataVersion:
+      type: integer
+UpdatePageRequest:
+  description: PATCH must include at least title or the pair pageData plus pageDataVersion. pageData is the explicit-save path before realtime collaboration and must be sent with pageDataVersion. pageDataVersion must be greater than or equal to the current page version; downgrades return page_data_version_downgrade. Once a page has active or persisted CRDT state, pageData updates return 409 and writes must enter through collaboration updates.
+  oneOf:
+    - $ref: '../../openapi.yaml#/components/schemas/UpdatePageMetadataRequest'
+    - $ref: '../../openapi.yaml#/components/schemas/UpdatePageDataRequest'
+    - $ref: '../../openapi.yaml#/components/schemas/UpdatePageMetadataAndDataRequest'
+UpdatePageMetadataRequest:
+  type: object
+  additionalProperties: false
+  required: [title]
+  properties:
+    title:
+      type: string
+UpdatePageDataRequest:
+  type: object
+  additionalProperties: false
+  required: [pageData, pageDataVersion]
+  properties:
+    pageData:
+      $ref: '../../openapi.yaml#/components/schemas/PageData'
+    pageDataVersion:
+      type: integer
+UpdatePageMetadataAndDataRequest:
+  type: object
+  additionalProperties: false
+  required: [title, pageData, pageDataVersion]
+  properties:
+    title:
+      type: string
+    pageData:
+      $ref: '../../openapi.yaml#/components/schemas/PageData'
+    pageDataVersion:
+      type: integer
+PublishPageRequest:
+  type: object
+  additionalProperties: false
+  description: Optional slug plus the latest editor projection. Realtime editors must include pageData and a base64 Yjs collaborationUpdate together so publish appends the CRDT state and records the public snapshot in the same transaction instead of racing websocket projection. Omitting previewHtml with pageData clears any previous rendered HTML so clients render from pageData instead of stale HTML.
+  properties:
+    slug:
+      type: string
+    pageData:
+      $ref: '../../openapi.yaml#/components/schemas/PageData'
+    previewHtml:
+      type: string
+    collaborationUpdate:
+      type: string
+      format: byte
+      description: Base64-encoded Yjs update for the same editor snapshot. Required when pageData is present.
+CreateFolderRequest:
+  type: object
+  required: [teamId, name]
+  properties:
+    teamId:
+      type: string
+      format: uuid
+    name:
+      type: string
+PageData:
+  type: object
+  description: Versioned editor page JSON. The backend validates it by pageDataVersion; page title lives on the Page wrapper, not inside PageData.
+  required: [backgroundColor, paddingX, paddingY, rows]
+  additionalProperties: true
+  properties:
+    backgroundColor:
+      type: string
+    paddingX:
+      type: number
+    paddingY:
+      type: number
+    rows:
+      type: array
+      items:
+        type: object
+        additionalProperties: true

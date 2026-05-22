@@ -1,0 +1,8 @@
+sessionCookie:
+  type: apiKey
+  in: cookie
+  name: flodraw_session
+csrfToken:
+  type: apiKey
+  in: header
+  name: X-CSRF-Token

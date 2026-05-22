@@ -1,0 +1,107 @@
+/v1/folders:
+  get:
+    tags: [Folders]
+    operationId: listFolders
+    security:
+      - sessionCookie: []
+    summary: List folders
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/TeamIdQuery'
+    responses:
+      '200':
+        description: Folders
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [folders]
+              properties:
+                folders:
+                  type: array
+                  items:
+                    $ref: '../openapi.yaml#/components/schemas/Folder'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+  post:
+    tags: [Folders]
+    operationId: createFolder
+    summary: Create folder
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/CreateFolderRequest'
+    responses:
+      '201':
+        description: Folder created
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Folder'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/folders/{folderId}:
+  get:
+    tags: [Folders]
+    operationId: getFolder
+    security:
+      - sessionCookie: []
+    summary: Preview folder and contained pages
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/FolderId'
+    responses:
+      '200':
+        description: Folder with pages
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/FolderDetail'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+  patch:
+    tags: [Folders]
+    operationId: updateFolder
+    summary: Rename folder
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/FolderId'
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [name]
+            properties:
+              name:
+                type: string
+    responses:
+      '200':
+        description: Updated folder
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Folder'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+  delete:
+    tags: [Folders]
+    operationId: deleteFolder
+    summary: Delete folder without deleting pages
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/FolderId'
+    responses:
+      '204':
+        description: Deleted
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'

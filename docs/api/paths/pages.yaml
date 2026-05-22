@@ -1,0 +1,267 @@
+/v1/pages:
+  get:
+    tags: [Pages]
+    operationId: listPages
+    security:
+      - sessionCookie: []
+    summary: List pages visible to current user
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/TeamIdQuery'
+      - name: folderId
+        in: query
+        description: Return pages that appear in this folder.
+        schema:
+          type: string
+          format: uuid
+      - name: published
+        in: query
+        schema:
+          type: boolean
+      - name: q
+        in: query
+        schema:
+          type: string
+    responses:
+      '200':
+        description: Pages
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pages]
+              properties:
+                pages:
+                  type: array
+                  items:
+                    $ref: '../openapi.yaml#/components/schemas/PageSummary'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+  post:
+    tags: [Pages]
+    operationId: createPage
+    summary: Create a page
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/CreatePageRequest'
+    responses:
+      '201':
+        description: Page created
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Page'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/pages/{pageId}:
+  get:
+    tags: [Pages]
+    operationId: getPage
+    security:
+      - sessionCookie: []
+    summary: Get page metadata and content
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/PageId'
+    responses:
+      '200':
+        description: Page
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Page'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+  patch:
+    tags: [Pages]
+    operationId: updatePage
+    summary: Update page metadata or explicit-save snapshot
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/PageId'
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/UpdatePageRequest'
+    responses:
+      '200':
+        description: Updated page
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Page'
+      '409':
+        description: Page has active or persisted CRDT state; write page data through collaboration updates.
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Error'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+  delete:
+    tags: [Pages]
+    operationId: deletePage
+    summary: Soft-delete a page
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/PageId'
+    responses:
+      '204':
+        description: Deleted
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/pages/{pageId}/duplicate:
+  post:
+    tags: [Pages]
+    operationId: duplicatePage
+    summary: Duplicate a page
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/PageId'
+    requestBody:
+      required: false
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              title:
+                type: string
+              folderIds:
+                type: array
+                items:
+                  type: string
+                  format: uuid
+    responses:
+      '201':
+        description: Duplicated page
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Page'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/pages/{pageId}/folders/{folderId}:
+  put:
+    tags: [Pages]
+    operationId: addPageToFolder
+    summary: Add a page to a folder
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/PageId'
+      - $ref: '../openapi.yaml#/components/parameters/FolderId'
+    responses:
+      '204':
+        description: Added
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+  delete:
+    tags: [Pages]
+    operationId: removePageFromFolder
+    summary: Remove a page from a folder
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/PageId'
+      - $ref: '../openapi.yaml#/components/parameters/FolderId'
+    responses:
+      '204':
+        description: Removed
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/pages/{pageId}/publish:
+  post:
+    tags: [Pages]
+    operationId: publishPage
+    summary: Publish a page to a public URL
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/PageId'
+    requestBody:
+      required: false
+      content:
+        application/json:
+          schema:
+            $ref: '../openapi.yaml#/components/schemas/PublishPageRequest'
+    responses:
+      '200':
+        description: Published page
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Page'
+      '409':
+        description: Slug is currently held by another active published page.
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Error'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+  delete:
+    tags: [Pages]
+    operationId: unpublishPage
+    summary: Unpublish a page
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/PageId'
+    responses:
+      '200':
+        description: Unpublished page
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Page'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/public/pages/{slug}:
+  get:
+    tags: [Pages]
+    operationId: getPublicPage
+    security: []
+    summary: Get a published page by public slug
+    parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+    responses:
+      '200':
+        description: Published page render payload
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/PublicPage'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/pages/{pageId}/collaboration:
+  get:
+    tags: [Pages]
+    operationId: connectPageCollaboration
+    security:
+      - sessionCookie: []
+    summary: Realtime collaboration WebSocket endpoint
+    description: Upgrade to WebSocket. The socket carries authenticated document update and presence messages; see the technical design's WebSocket auth and protocol section for message types.
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/PageId'
+    responses:
+      '101':
+        description: Switching Protocols
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'

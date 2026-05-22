@@ -1,0 +1,289 @@
+/v1/teams/{teamId}/members:
+  get:
+    tags: [Teams]
+    operationId: listTeamMembers
+    security:
+      - sessionCookie: []
+    summary: List team members
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/TeamId'
+    responses:
+      '200':
+        description: Members
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [members]
+              properties:
+                members:
+                  type: array
+                  items:
+                    $ref: '../openapi.yaml#/components/schemas/TeamMember'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+  post:
+    tags: [Teams]
+    operationId: inviteTeamMember
+    summary: Invite or add a team member by email
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/TeamId'
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [email, role]
+            properties:
+              email:
+                type: string
+                format: email
+              role:
+                type: string
+                enum: [editor, viewer]
+    responses:
+      '202':
+        description: Invite created or member added
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/teams/{teamId}/invites:
+  get:
+    tags: [Teams]
+    operationId: listTeamInvites
+    security:
+      - sessionCookie: []
+    summary: List pending team invites
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/TeamId'
+    responses:
+      '200':
+        description: Pending invites
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [invites]
+              properties:
+                invites:
+                  type: array
+                  items:
+                    $ref: '../openapi.yaml#/components/schemas/TeamInvite'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/teams/{teamId}/invites/{inviteId}:
+  delete:
+    tags: [Teams]
+    operationId: cancelTeamInvite
+    summary: Cancel a pending team invite
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/TeamId'
+      - $ref: '../openapi.yaml#/components/parameters/InviteId'
+    responses:
+      '204':
+        description: Invite cancelled
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/teams/{teamId}/invites/{inviteId}/resend:
+  post:
+    tags: [Teams]
+    operationId: resendTeamInvite
+    summary: Resend a pending team invite
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/TeamId'
+      - $ref: '../openapi.yaml#/components/parameters/InviteId'
+    responses:
+      '202':
+        description: Invite resent. For an expired pending invite, resend extends expiresAt and bumps lastSentAt.
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/TeamInvite'
+      '409':
+        description: "Invite is not pending. Stable error code: invite_not_pending."
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Error'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/invites/accept:
+  post:
+    tags: [Teams]
+    operationId: acceptTeamInvite
+    description: The request body token identifies the invite; the authenticated user must have a verified email matching the invite email.
+    summary: Accept a team invite
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [token]
+            properties:
+              token:
+                type: string
+    responses:
+      '200':
+        description: Joined team
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Team'
+      '410':
+        description: "Invite token expired. Stable error code: invite_token_expired."
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Error'
+      '409':
+        description: "Invite is not pending because it was already accepted, declined, or cancelled. Stable error code: invite_not_pending."
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Error'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/invites/incoming:
+  get:
+    tags: [Teams]
+    operationId: listIncomingTeamInvites
+    security:
+      - sessionCookie: []
+    summary: List pending team invites addressed to the current user
+    responses:
+      '200':
+        description: Incoming invites
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [invites]
+              properties:
+                invites:
+                  type: array
+                  items:
+                    $ref: '../openapi.yaml#/components/schemas/IncomingTeamInvite'
+      '403':
+        description: "Current user's email is not verified. Stable error code: email_not_verified."
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Error'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/invites/{inviteId}/accept:
+  post:
+    tags: [Teams]
+    operationId: acceptIncomingTeamInvite
+    description: Accepts a pending invite by id for the authenticated user. The server still verifies the current user's email and requires it to match the invite email.
+    summary: Accept an incoming team invite
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/InviteId'
+    responses:
+      '200':
+        description: Joined team
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Team'
+      '410':
+        description: "Invite token expired. Stable error code: invite_token_expired."
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Error'
+      '409':
+        description: "Invite is not pending because it was already accepted, declined, or cancelled. Stable error code: invite_not_pending."
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Error'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/invites/decline:
+  post:
+    tags: [Teams]
+    operationId: declineTeamInvite
+    security: []
+    description: The request body token authorizes declining the invite without an authenticated session.
+    summary: Decline a team invite
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [token]
+            properties:
+              token:
+                type: string
+    responses:
+      '204':
+        description: Invite declined
+      '410':
+        description: "Invite token expired. Stable error code: invite_token_expired."
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Error'
+      '409':
+        description: "Invite is not pending because it was already accepted, declined, or cancelled. Stable error code: invite_not_pending."
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Error'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/teams/{teamId}/members/{userId}:
+  patch:
+    tags: [Teams]
+    operationId: updateTeamMemberRole
+    summary: Change a team member role
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/TeamId'
+      - $ref: '../openapi.yaml#/components/parameters/UserId'
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [role]
+            properties:
+              role:
+                type: string
+                enum: [editor, viewer]
+    responses:
+      '200':
+        description: Updated member
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/TeamMember'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+  delete:
+    tags: [Teams]
+    operationId: removeTeamMember
+    summary: Remove member from team
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/TeamId'
+      - $ref: '../openapi.yaml#/components/parameters/UserId'
+    responses:
+      '204':
+        description: Removed
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'

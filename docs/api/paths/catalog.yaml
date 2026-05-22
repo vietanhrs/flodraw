@@ -1,0 +1,75 @@
+/v1/categories:
+  get:
+    tags: [Categories]
+    operationId: listCategories
+    security:
+      - sessionCookie: []
+    summary: List active template categories
+    responses:
+      '200':
+        description: Categories
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [categories]
+              properties:
+                categories:
+                  type: array
+                  items:
+                    $ref: '../openapi.yaml#/components/schemas/Category'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+
+/v1/templates:
+  get:
+    tags: [Templates]
+    operationId: listTemplates
+    security:
+      - sessionCookie: []
+    summary: List active templates
+    parameters:
+      - name: categoryId
+        in: query
+        schema:
+          type: string
+          format: uuid
+    responses:
+      '200':
+        description: Templates
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [templates]
+              properties:
+                templates:
+                  type: array
+                  items:
+                    $ref: '../openapi.yaml#/components/schemas/TemplateSummary'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+/v1/templates/{templateId}:
+  get:
+    tags: [Templates]
+    operationId: getTemplate
+    security:
+      - sessionCookie: []
+    summary: Get template details
+    parameters:
+      - $ref: '../openapi.yaml#/components/parameters/TemplateId'
+    responses:
+      '200':
+        description: Template
+        content:
+          application/json:
+            schema:
+              $ref: '../openapi.yaml#/components/schemas/Template'
+      '400':
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'
+      default:
+        $ref: '../openapi.yaml#/components/responses/ErrorResponse'

@@ -1,0 +1,37 @@
+UpsertCategoryRequest:
+  type: object
+  required: [slug, name]
+  properties:
+    slug:
+      type: string
+    name:
+      type: string
+    sortOrder:
+      type: integer
+    isActive:
+      type: boolean
+UpsertTemplateRequest:
+  type: object
+  required: [categoryId, slug, name, initialPageData, initialPageDataVersion]
+  properties:
+    categoryId:
+      type: string
+      format: uuid
+    slug:
+      type: string
+    name:
+      type: string
+    description:
+      type: string
+      nullable: true
+    initialPageData:
+      $ref: '../../openapi.yaml#/components/schemas/PageData'
+    initialPageDataVersion:
+      type: integer
+    previewHtml:
+      type: string
+      nullable: true
+    sortOrder:
+      type: integer
+    isActive:
+      type: boolean
