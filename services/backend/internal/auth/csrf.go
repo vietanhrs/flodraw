@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
+	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -66,8 +67,19 @@ func (c *CSRF) Issue(sessionID uuid.UUID) string {
 }
 
 func (c *CSRF) issueAt(sessionID uuid.UUID, at time.Time) string {
+	// Clamp to [0, math.MaxInt64] before the uint64 conversion so
+	// gosec G115 is satisfied structurally rather than by suppression.
+	// Pre-epoch tokens (sec < 0) collapse to 0, which Verify will
+	// either treat as "too old" (under any positive TTL) or accept as
+	// the epoch when expiry is disabled — both are fine for a token
+	// type meant to be issued from time.Now().
+	sec := at.Unix()
+	var unsigned uint64
+	if sec > 0 {
+		unsigned = uint64(sec)
+	}
 	var ts [csrfTimestampBytes]byte
-	binary.BigEndian.PutUint64(ts[:], uint64(at.Unix()))
+	binary.BigEndian.PutUint64(ts[:], unsigned)
 
 	mac := hmac.New(sha256.New, c.secret)
 	id := sessionID
@@ -101,7 +113,20 @@ func (c *CSRF) Verify(sessionID uuid.UUID, token string) bool {
 	}
 
 	if c.ttl > 0 {
-		issued := time.Unix(int64(binary.BigEndian.Uint64(ts)), 0)
+		// Clamp before the int64 conversion so gosec G115 is happy
+		// structurally. A token whose unsigned timestamp exceeds
+		// math.MaxInt64 would be in the year ~292 billion AD — no
+		// real token ever lands here, and clamping to math.MaxInt64
+		// makes any such garbage token verify as far-future and get
+		// rejected by the leeway check below.
+		raw := binary.BigEndian.Uint64(ts)
+		var secs int64
+		if raw > math.MaxInt64 {
+			secs = math.MaxInt64
+		} else {
+			secs = int64(raw)
+		}
+		issued := time.Unix(secs, 0)
 		now := c.now()
 		// Reject future-dated tokens with a small leeway for clock
 		// skew between issue and verify (e.g. issue on one node,
